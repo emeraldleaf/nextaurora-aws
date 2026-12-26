@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using NextAurora.Catalog;
+using NextAurora.Api;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,7 +9,7 @@ builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
 // Give callers only the trace ID. The default also reveals the ID of the internal span.
 builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
     context.ProblemDetails.Extensions["traceId"] = Activity.Current?.TraceId.ToString());
-builder.Services.AddCatalogModule(builder.Configuration);
+builder.Services.AddModules(builder.Configuration);
 
 var app = builder.Build();
 
@@ -17,12 +17,12 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
-app.MapCatalogModule();
+app.MapModules();
 
-// Only on a developer's machine. On AWS, migrations are their own deploy step.
+// Only on a developer's machine. On AWS, the deployment invokes MigrateFunction.
 if (app.Environment.IsDevelopment())
 {
-    await app.Services.MigrateCatalogAsync();
+    await app.Services.MigrateModulesAsync();
 }
 
 await app.RunAsync();

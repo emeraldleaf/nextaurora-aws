@@ -9,7 +9,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | Step | What it adds | State |
 | --- | --- | --- |
 | 1. Foundation | Function, API, logs, CI/CD, `GET /health` | Written, not yet deployed |
-| 2. Catalog | List, view, and search products from RDS | Code, tests, network and database written; signing in to the database, the migrate function and the routes are next |
+| 2. Catalog | List, view, and search products from RDS | Written, not yet deployed. Off until `database_enabled` is set |
 | 3. Orders | Place an order and reserve stock in one transaction | Planned |
 | 4. Images | Product images on S3 | Planned |
 | 5. Background work | Payment, shipping, and notification from an SQS queue | Planned |
@@ -18,11 +18,11 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 
 | Path | What it holds |
 | --- | --- |
-| `src/NextAurora.Api` | The web host. Adds each module and starts the app, on Lambda or on your machine |
+| `src/NextAurora.Api` | The web host. Adds each module, connects to the database, and starts the app, on Lambda or on your machine. Also holds the migrate function |
 | `src/NextAurora.Catalog` | The Catalog module: domain, queries, and its own database schema |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, and the two CI roles. Applied from a laptop |
-| `infra/app` | Function, API, logs, and the function's role, plus the network and database when switched on. Applied by CI |
+| `infra/app` | The API's function, role, and logs, and API Gateway. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
 
 Each module is its own project with one public class, such as `CatalogModule`. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
@@ -43,15 +43,16 @@ The app creates its tables and sample products on startup, in Development only.
 
 ## IAM policies to write
 
-These three files start with an empty `Statement` list. Terraform stops with a message naming the file until each one is written.
+These four files start with an empty `Statement` list. Terraform stops with a message naming the file until each one is written.
 
 | File | Template values available |
 | --- | --- |
 | `infra/bootstrap/policies/ci-plan.json.tftpl` | `account_id`, `region`, `state_bucket` (ARN), `state_key` |
 | `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above |
 | `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off) |
+| `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`. Needed only when the database is on |
 
-Use them as `${log_group_arn}` inside the JSON. Wrap the statement that uses `db_secret_arn` in `%{ if db_secret_arn != null }` and `%{ endif }`, with its comma inside.
+Use them as `${log_group_arn}` inside the JSON. In `fn-api`, wrap the statement that uses `db_secret_arn` in `%{ if db_secret_arn != null }` and `%{ endif }`, with its comma inside.
 
 ## First deployment
 
@@ -65,7 +66,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    ```
 
 2. Copy `infra/bootstrap/terraform.tfvars.example` to `terraform.tfvars` in the same folder and fill it in.
-3. Write the three policies above.
+3. Write the policies above, except `fn-migrate`.
 4. Apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
 
    ```bash
@@ -97,7 +98,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    gh variable set AWS_APPLY_ROLE_ARN --body <ci_role_arns.apply>
    ```
 
-7. Commit and push to `main`. The workflow's last step prints `api_url`; `curl` it with `/health` on the end.
+7. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
 
 After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
 
@@ -105,8 +106,8 @@ After that, work in pull requests: opening one runs the tests and `terraform pla
 
 The network, database, and Secrets Manager endpoint cost about $29 a month, so they are off by default.
 
-1. Give the CI roles access to EC2 networking and RDS. The first RDS instance in an account also needs `iam:CreateServiceLinkedRole`, and its managed password needs `kms:DescribeKey`, `secretsmanager:CreateSecret`, and `secretsmanager:TagResource`.
-2. Give `fn-api` the six network interface permissions a function in a VPC needs, and read access to `db_secret_arn`. Leave the network interface permissions in place when the database is off: Lambda uses them to detach.
+1. Give the CI roles access to EC2 networking and RDS. The first RDS instance in an account also needs `iam:CreateServiceLinkedRole`, and its managed password needs `kms:DescribeKey`, `secretsmanager:CreateSecret`, and `secretsmanager:TagResource`. `ci-apply` also needs `lambda:InvokeFunction` on `nextaurora-migrate`, and `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency` on `nextaurora-api`.
+2. Give `fn-api` and `fn-migrate` the six network interface permissions a function in a VPC needs, and `secretsmanager:GetSecretValue` on `db_secret_arn`. Leave the network interface permissions in place when the database is off: Lambda uses them to detach.
 3. Check that your region offers the instance. An empty list means it does not.
 
    ```bash
@@ -115,7 +116,15 @@ The network, database, and Secrets Manager endpoint cost about $29 a month, so t
      --query "OrderableDBInstanceOptions[?starts_with(EngineVersion, '18')].EngineVersion"
    ```
 
-4. Set the default of `database_enabled` to `true` in `infra/app/variables.tf` and merge it.
+4. Check how many functions your account may run at once.
+
+   ```bash
+   aws lambda get-account-settings --region us-east-1 \
+     --query AccountLimit.ConcurrentExecutions
+   ```
+
+   The API is limited to 20 copies so that it cannot use up the database's connections. AWS refuses that limit unless 100 stay free for other functions, and new accounts often start lower. If the number is below 120, set the default of `api_max_concurrency` to `null` in `infra/app/variables.tf`. Set it back to 20 once AWS raises the number.
+5. Set the default of `database_enabled` to `true` in `infra/app/variables.tf` and merge it. The deployment creates the database, then invokes `nextaurora-migrate` to add the tables and sample products.
 
 Setting it back to `false` deletes the database and its data. Allow 20 minutes or more, because AWS is slow to release a function's network interfaces.
 

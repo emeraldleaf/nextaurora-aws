@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using NextAurora.Catalog.Domain;
+using Npgsql;
 
 namespace NextAurora.Catalog.Data;
 
@@ -15,8 +16,12 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
 
     public DbSet<Category> Categories => Set<Category>();
 
-    public static void Configure(DbContextOptionsBuilder options, string? connectionString) =>
-        options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", Schema));
+    public static void Configure(DbContextOptionsBuilder options, NpgsqlDataSource database) =>
+        options.UseNpgsql(database, npgsql => npgsql
+            .MigrationsHistoryTable("__EFMigrationsHistory", Schema)
+            // A connection can die while Lambda is idle, and the password can change between reading it
+            // and using it. Both succeed on a second try, which opens a new connection.
+            .EnableRetryOnFailure(2, TimeSpan.FromSeconds(1), [PostgresErrorCodes.InvalidPassword]));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

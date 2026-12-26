@@ -54,11 +54,21 @@ resource "aws_lambda_function" "this" {
   filename         = data.archive_file.package.output_path
   source_code_hash = data.archive_file.package.output_base64sha256
   memory_size      = var.memory_mb
-  timeout          = 10
+  timeout          = var.timeout_seconds
+
+  reserved_concurrent_executions = var.max_concurrency
 
   logging_config {
     log_format = "JSON"
     log_group  = aws_cloudwatch_log_group.this.name
+  }
+
+  dynamic "environment" {
+    for_each = length(var.environment) > 0 ? [var.environment] : []
+
+    content {
+      variables = environment.value
+    }
   }
 
   dynamic "vpc_config" {

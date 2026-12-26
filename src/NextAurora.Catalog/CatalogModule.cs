@@ -2,10 +2,10 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NextAurora.Catalog.Data;
 using NextAurora.Catalog.Features;
+using Npgsql;
 
 namespace NextAurora.Catalog;
 
@@ -15,10 +15,10 @@ namespace NextAurora.Catalog;
 /// </summary>
 public static class CatalogModule
 {
-    public static IServiceCollection AddCatalogModule(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddCatalogModule(this IServiceCollection services)
     {
-        services.AddDbContext<CatalogDbContext>(options => CatalogDbContext.Configure(
-            options, configuration.GetConnectionString("nextaurora")));
+        services.AddDbContext<CatalogDbContext>((provider, options) => CatalogDbContext.Configure(
+            options, provider.GetRequiredService<NpgsqlDataSource>()));
 
         services.AddScoped<GetProductsHandler>();
         services.AddScoped<GetProductByIdHandler>();
@@ -47,6 +47,10 @@ public static class CatalogModule
     public static async Task MigrateCatalogAsync(this IServiceProvider services, CancellationToken ct = default)
     {
         await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database.MigrateAsync(ct);
+        var database = scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database;
+
+        // The connection string's limit suits a web request. Building an index can take far longer.
+        database.SetCommandTimeout(TimeSpan.FromSeconds(100));
+        await database.MigrateAsync(ct);
     }
 }

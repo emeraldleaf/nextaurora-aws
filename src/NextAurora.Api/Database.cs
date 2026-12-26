@@ -1,0 +1,64 @@
+using System.Text.Json;
+using Amazon.SecretsManager;
+using Amazon.SecretsManager.Model;
+using Npgsql;
+
+namespace NextAurora.Api;
+
+/// <summary>
+/// The one database every module shares. On a developer's machine it comes from the
+/// "nextaurora" connection string. On AWS it comes from Database:Host and Database:SecretArn.
+/// </summary>
+internal static class Database
+{
+    public static IServiceCollection AddDatabase(this IServiceCollection services, IConfiguration configuration)
+    {
+        // Nothing is created until a module asks for a connection, so /health works without a database.
+        services.AddSingleton<IAmazonSecretsManager>(_ => new AmazonSecretsManagerClient(new AmazonSecretsManagerConfig
+        {
+            // The SDK would wait longer than the function is allowed to run.
+            Timeout = TimeSpan.FromSeconds(3),
+            MaxErrorRetry = 1,
+        }));
+
+        return services.AddSingleton(provider => configuration["Database:SecretArn"] is { Length: > 0 } secretArn
+            ? FromSecret(ForRds(configuration["Database:Host"]), secretArn, provider.GetRequiredService<IAmazonSecretsManager>())
+            : NpgsqlDataSource.Create(configuration.GetConnectionString("nextaurora")
+                ?? throw new InvalidOperationException("Set ConnectionStrings:nextaurora, or Database:Host and Database:SecretArn.")));
+    }
+
+    /// <summary>
+    /// Asks for the password each time a connection is opened, never keeping a copy. RDS changes it
+    /// every seven days, and the pool means a warm function rarely opens a second connection.
+    /// </summary>
+    internal static NpgsqlDataSource FromSecret(string connectionString, string secretArn, IAmazonSecretsManager secrets) =>
+        new NpgsqlDataSourceBuilder(connectionString)
+            .UsePasswordProvider(
+                _ => throw new NotSupportedException("Open database connections asynchronously."),
+                async (_, ct) =>
+                {
+                    var secret = await secrets.GetSecretValueAsync(new GetSecretValueRequest { SecretId = secretArn }, ct);
+                    using var json = JsonDocument.Parse(secret.SecretString);
+                    return json.RootElement.GetProperty("password").GetString()!;
+                })
+            .Build();
+
+    private static string ForRds(string? host) => new NpgsqlConnectionStringBuilder
+    {
+        Host = host,
+        Database = "nextaurora",
+        Username = "nextaurora",
+
+        // Check that the server really is this database, against the certificates AWS publishes for RDS.
+        SslMode = SslMode.VerifyFull,
+        RootCertificate = Path.Combine(AppContext.BaseDirectory, "rds-ca.pem"),
+
+        // A function handles one request at a time, and a small database accepts few connections.
+        MaxPoolSize = 2,
+
+        // Lambda drops idle connections without telling the app. Give up on a dead one early enough
+        // to try again before the function's own ten-second limit.
+        Timeout = 4,
+        CommandTimeout = 4,
+    }.ConnectionString;
+}

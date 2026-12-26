@@ -7,10 +7,20 @@
 
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.AspNetCoreServer.Hosting" />
+    <PackageReference Include="AWSSDK.SecretsManager" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../NextAurora.Catalog/NextAurora.Catalog.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- From https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -->
+    <Content Include="rds-ca.pem" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="NextAurora.Tests" />
   </ItemGroup>
 
 </Project>

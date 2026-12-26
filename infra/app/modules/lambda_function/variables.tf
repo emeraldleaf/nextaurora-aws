@@ -38,3 +38,21 @@ variable "memory_mb" {
   type        = number
   default     = 512
 }
+
+variable "environment" {
+  description = "Environment variables. Anyone who can view the function can read them, so no secrets."
+  type        = map(string)
+  default     = {}
+}
+
+variable "timeout_seconds" {
+  description = "How long one call may run before Lambda stops it."
+  type        = number
+  default     = 10
+}
+
+variable "max_concurrency" {
+  description = "The most copies that may run at once. Leave it null for no limit of its own."
+  type        = number
+  default     = null
+}

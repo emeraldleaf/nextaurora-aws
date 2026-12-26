@@ -22,22 +22,23 @@ public sealed class StoreFixture : IAsyncLifetime
 
     public HttpClient Client { get; private set; } = null!;
 
+    public string ConnectionString { get; private set; } = null!;
+
     public async Task InitializeAsync()
     {
-        string connectionString;
         if (_server is null)
         {
             _container = new PostgreSqlBuilder("postgres:18-alpine").Build();
             await _container.StartAsync();
-            connectionString = _container.GetConnectionString();
+            ConnectionString = _container.GetConnectionString();
         }
         else
         {
             // MigrateAsync creates the database when it does not exist.
-            connectionString = new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
+            ConnectionString = new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
         }
 
-        _factory = new ApiFactory(connectionString);
+        _factory = new ApiFactory(ConnectionString);
         await _factory.Services.MigrateCatalogAsync();
         Client = _factory.CreateClient();
     }

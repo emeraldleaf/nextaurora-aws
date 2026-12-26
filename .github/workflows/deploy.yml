@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Each push to main gets a group of its own,
+# so a deployment is never cancelled halfway.
+concurrency:
+  group: deploy-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   TF_VERSION: 1.17.3
   TF_IN_AUTOMATION: "true"
@@ -20,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
@@ -48,6 +56,8 @@ jobs:
         working-directory: infra/app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: api
@@ -80,6 +90,8 @@ jobs:
         working-directory: infra/app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: api
@@ -92,7 +104,23 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: ${{ env.TF_VERSION }}
+          # The wrapper adds its own text to the output that the migration step reads.
+          terraform_wrapper: false
       - run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" -backend-config="region=${{ vars.AWS_REGION }}"
       # Main can move between the pull request's plan and the merge, so plan again and apply exactly that.
       - run: terraform plan -out=tfplan
       - run: terraform apply tfplan
+      # The new code is live for a moment before this runs, so it must also work with the old tables.
+      - name: Migrate the database
+        run: |
+          set -euo pipefail
+          name=$(terraform output -raw migrate_function)
+          if [ -z "$name" ]; then
+            echo "The database is off."
+            exit 0
+          fi
+          # A function that throws still counts as a successful call, so look for the error field.
+          error=$(aws lambda invoke --function-name "$name" --cli-read-timeout 150 \
+            --query FunctionError --output text result.json)
+          cat result.json
+          [ "$error" = "None" ]
