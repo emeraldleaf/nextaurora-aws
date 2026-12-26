@@ -57,9 +57,9 @@ The tests in `infra/app/tests` use made-up providers, so they create nothing and
 
 A Checkov finding this project accepts has a `checkov:skip` comment with the reason, next to the resource.
 
-## IAM policies to write
+## IAM policies
 
-These four files start with an empty `Statement` list. Terraform stops with a message naming the file until each one is written.
+The two `fn-` policies are written. The two `ci-` files start with an empty `Statement` list, and Terraform stops with a message naming the file until each one is written.
 
 | File | Template values available |
 | --- | --- |
@@ -68,7 +68,7 @@ These four files start with an empty `Statement` list. Terraform stops with a me
 | `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off) |
 | `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`. Not deployed until the database is on, but the tests read it |
 
-Use them as `${log_group_arn}` inside the JSON. In `fn-api`, wrap the statement that uses `db_secret_arn` in `%{ if db_secret_arn != null }` and `%{ endif }`, with its comma inside.
+Use them as `${state_bucket}` inside the JSON.
 
 ## First deployment
 
@@ -82,7 +82,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    ```
 
 2. Copy `infra/bootstrap/terraform.tfvars.example` to `terraform.tfvars` in the same folder and fill it in.
-3. Write the four policies above. `ci-apply` needs more than usual for API Gateway's access log: `logs:CreateLogDelivery`, `logs:GetLogDelivery`, `logs:UpdateLogDelivery`, `logs:DeleteLogDelivery`, `logs:ListLogDeliveries`, `logs:PutResourcePolicy`, `logs:DescribeResourcePolicies`, and `logs:DescribeLogGroups`, all on `*`. Then [check the infrastructure](#check-the-infrastructure).
+3. Write the two `ci-` policies above. `ci-apply` needs more than usual for API Gateway's access log: `logs:CreateLogDelivery`, `logs:GetLogDelivery`, `logs:UpdateLogDelivery`, `logs:DeleteLogDelivery`, `logs:ListLogDeliveries`, `logs:PutResourcePolicy`, `logs:DescribeResourcePolicies`, and `logs:DescribeLogGroups`, all on `*`. Then [check the infrastructure](#check-the-infrastructure).
 4. Apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
 
    ```bash
@@ -139,7 +139,7 @@ You then get an email when the API returns a 5xx error, at most one until a five
 The network, database, and Secrets Manager endpoint cost about $29 a month, so they are off by default.
 
 1. Give the CI roles access to EC2 networking and RDS. The first RDS instance in an account also needs `iam:CreateServiceLinkedRole`, and its managed password needs `kms:DescribeKey`, `secretsmanager:CreateSecret`, and `secretsmanager:TagResource`. `ci-apply` also needs `lambda:InvokeFunction` on `nextaurora-migrate`, and `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency` on `nextaurora-api`.
-2. Give `fn-api` and `fn-migrate` the six network interface permissions a function in a VPC needs, and `secretsmanager:GetSecretValue` on `db_secret_arn`. Leave the network interface permissions in place when the database is off: Lambda uses them to detach.
+2. Leave the network interface permissions in `fn-api` in place when the database is off again: Lambda uses them to detach.
 3. Check that your region offers the instance. An empty list means it does not.
 
    ```bash
