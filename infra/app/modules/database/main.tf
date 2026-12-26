@@ -42,8 +42,9 @@ resource "aws_db_instance" "this" {
   backup_retention_period = 1
   copy_tags_to_snapshot   = true
 
-  # Without this, a change waits for the weekly maintenance window, and a deployment that says it
-  # succeeded has not changed anything yet. The price is a possible short interruption.
+  # Without this, some changes, such as a new instance size, wait for the weekly maintenance window.
+  # The deployment would say it succeeded before they happen. The price is a possible short
+  # interruption.
   apply_immediately = true
 
   # Demo data that the migrations put back, so deleting the database keeps nothing. Before it

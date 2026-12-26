@@ -20,8 +20,8 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = var.email
 }
 
-# Every five minutes: was there at least one 5xx? One is enough, because this API gets few requests
-# and each failure is worth a look. A busy API would alarm on a percentage instead.
+# Was there at least one 5xx in the last five minutes? CloudWatch asks this about once a minute. One
+# is enough, because this API gets few requests and each failure is worth a look. A busy API would alarm on a percentage instead.
 resource "aws_cloudwatch_metric_alarm" "server_errors" {
   alarm_name        = "${var.name}-server-errors"
   alarm_description = "The API answered at least one request with a 5xx error in the last five minutes. Start with the log group /aws/lambda/nextaurora-api."

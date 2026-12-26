@@ -2,7 +2,8 @@
 #
 # The state is worth protecting twice over. Losing it means Terraform no longer knows what it owns.
 # Leaking it means showing every setting, including values that Terraform hides from its output.
-# So the bucket keeps old versions, encrypts, refuses public access, and refuses to be deleted.
+# So the bucket keeps old versions, encrypts, and refuses public access, and Terraform refuses to
+# delete it.
 
 resource "aws_s3_bucket" "state" {
   #checkov:skip=CKV_AWS_18:Two CI roles and the owner are the only users.
@@ -12,7 +13,8 @@ resource "aws_s3_bucket" "state" {
   #checkov:skip=CKV2_AWS_62:Nothing needs to react when the state changes.
   bucket = var.state_bucket_name
 
-  # Terraform stops with an error at any plan that would delete the bucket.
+  # Terraform stops with an error at any plan that would delete the bucket. This guards against our
+  # own mistakes only: AWS does not know about it, and it goes away if this block is removed.
   lifecycle {
     prevent_destroy = true
   }
