@@ -59,7 +59,9 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 
 ## IAM policies
 
-The two `fn-` policies are written. The two `ci-` files start with an empty `Statement` list, and Terraform stops with a message naming the file until each one is written.
+All but `ci-apply` are written. Its file starts with an empty `Statement` list, and Terraform stops with a message naming it until it is written.
+
+`ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off, so a new kind of resource needs its read permissions added there. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real. That role has to be updated from your own machine, with `terraform apply` in `infra/bootstrap`, before a pull request can use it.
 
 | File | Template values available |
 | --- | --- |
@@ -82,7 +84,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    ```
 
 2. Copy `infra/bootstrap/terraform.tfvars.example` to `terraform.tfvars` in the same folder and fill it in.
-3. Write the two `ci-` policies above. `ci-apply` needs more than usual for API Gateway's access log: `logs:CreateLogDelivery`, `logs:GetLogDelivery`, `logs:UpdateLogDelivery`, `logs:DeleteLogDelivery`, `logs:ListLogDeliveries`, `logs:PutResourcePolicy`, `logs:DescribeResourcePolicies`, and `logs:DescribeLogGroups`, all on `*`. Then [check the infrastructure](#check-the-infrastructure).
+3. Write the `ci-apply` policy. It needs more than usual for API Gateway's access log: `logs:CreateLogDelivery`, `logs:GetLogDelivery`, `logs:UpdateLogDelivery`, `logs:DeleteLogDelivery`, `logs:ListLogDeliveries`, `logs:PutResourcePolicy`, `logs:DescribeResourcePolicies`, and `logs:DescribeLogGroups`, all on `*`. Then [check the infrastructure](#check-the-infrastructure).
 4. Apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
 
    ```bash
@@ -123,7 +125,7 @@ After that, work in pull requests: opening one runs the tests and `terraform pla
 
 ## Get an email when the API fails
 
-1. Give `ci-apply` permission to create, tag, and delete an SNS topic with its subscription, and a CloudWatch alarm. Give `ci-plan` permission to read them.
+1. Give `ci-apply` permission to create, tag, and delete an SNS topic with its subscription, and a CloudWatch alarm.
 2. Store your address as a secret, not a variable, so the logs hide it. It is still readable in the Terraform state.
 
    ```bash
@@ -138,7 +140,7 @@ You then get an email when the API returns a 5xx error, at most one until a five
 
 The network, database, and Secrets Manager endpoint cost about $29 a month, so they are off by default.
 
-1. Give the CI roles access to EC2 networking and RDS. The first RDS instance in an account also needs `iam:CreateServiceLinkedRole`, and its managed password needs `kms:DescribeKey`, `secretsmanager:CreateSecret`, and `secretsmanager:TagResource`. `ci-apply` also needs `lambda:InvokeFunction` on `nextaurora-migrate`, and `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency` on `nextaurora-api`.
+1. Give `ci-apply` access to EC2 networking and RDS. The first RDS instance in an account also needs `iam:CreateServiceLinkedRole`, and its managed password needs `kms:DescribeKey`, `secretsmanager:CreateSecret`, and `secretsmanager:TagResource`. It also needs `lambda:InvokeFunction` on `nextaurora-migrate`, and `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency` on `nextaurora-api`.
 2. Leave the network interface permissions in `fn-api` in place when the database is off again: Lambda uses them to detach.
 3. Check that your region offers the instance. An empty list means it does not.
 

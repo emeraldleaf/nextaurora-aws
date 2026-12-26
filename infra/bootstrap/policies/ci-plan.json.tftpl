@@ -1,4 +1,106 @@
 {
   "Version": "2012-10-17",
-  "Statement": []
+  "Statement": [
+    {
+      "Sid": "FindState",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "${state_bucket}"
+    },
+    {
+      "Sid": "ReadState",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "${state_bucket}/${state_key}"
+    },
+    {
+      "Sid": "ReadFunctions",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetFunction",
+        "lambda:GetFunctionCodeSigningConfig",
+        "lambda:GetPolicy",
+        "lambda:ListTags",
+        "lambda:ListVersionsByFunction"
+      ],
+      "Resource": "arn:aws:lambda:${region}:${account_id}:function:nextaurora-*"
+    },
+    {
+      "Sid": "ReadFunctionRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListRolePolicies"
+      ],
+      "Resource": "arn:aws:iam::${account_id}:role/nextaurora-fn-*"
+    },
+    {
+      "Sid": "ReadHttpApi",
+      "Effect": "Allow",
+      "Action": "apigateway:GET",
+      "Resource": "arn:aws:apigateway:${region}::/apis/*"
+    },
+    {
+      "Sid": "ReadLogGroupTags",
+      "Effect": "Allow",
+      "Action": "logs:ListTagsForResource",
+      "Resource": [
+        "arn:aws:logs:${region}:${account_id}:log-group:/aws/lambda/nextaurora-*",
+        "arn:aws:logs:${region}:${account_id}:log-group:/aws/apigateway/nextaurora*"
+      ]
+    },
+    {
+      "Sid": "ReadAlarm",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:DescribeAlarms",
+        "cloudwatch:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:cloudwatch:${region}:${account_id}:alarm:*"
+    },
+    {
+      "Sid": "ReadAlarmTopic",
+      "Effect": "Allow",
+      "Action": [
+        "sns:GetTopicAttributes",
+        "sns:ListTagsForResource"
+      ],
+      "Resource": "arn:aws:sns:${region}:${account_id}:nextaurora-*"
+    },
+    {
+      "Sid": "ReadDatabase",
+      "Effect": "Allow",
+      "Action": [
+        "rds:DescribeDBInstances",
+        "rds:DescribeDBSubnetGroups",
+        "rds:ListTagsForResource"
+      ],
+      "Resource": [
+        "arn:aws:rds:${region}:${account_id}:db:*",
+        "arn:aws:rds:${region}:${account_id}:subgrp:nextaurora"
+      ]
+    },
+    {
+      "Sid": "ReadWhatAwsCannotNarrow",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeAvailabilityZones",
+        "ec2:DescribeNetworkAcls",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribePrefixLists",
+        "ec2:DescribeRouteTables",
+        "ec2:DescribeSecurityGroupRules",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeVpcAttribute",
+        "ec2:DescribeVpcEndpoints",
+        "ec2:DescribeVpcs",
+        "logs:DescribeLogGroups",
+        "sns:GetSubscriptionAttributes"
+      ],
+      "Resource": "*"
+    }
+  ]
 }
