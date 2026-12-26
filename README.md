@@ -8,11 +8,22 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 
 | Step | What it adds | State |
 | --- | --- | --- |
-| 1. Foundation | Function, API, logs, CI/CD, `GET /health` | Written, not yet deployed |
-| 2. Catalog | List, view, and search products from RDS | Written, not yet deployed. Off until `database_enabled` is set |
+| 1. Foundation | Function, API, logs, CI/CD, `GET /health` | [Live](https://lbcp9gcxo5.execute-api.us-east-2.amazonaws.com/health) |
+| 2. Catalog | List, view, and search products from RDS | Written, not yet deployed. Off until `database_enabled` is set, because the database costs about $29 a month |
 | 3. Orders | Place an order and reserve stock in one transaction | Planned |
 | 4. Images | Product images on S3 | Planned |
 | 5. Background work | Payment, shipping, and notification from an SQS queue | Planned |
+
+### First deployment, December 26, 2026
+
+| Measured | Result |
+| --- | --- |
+| First request, while AWS starts the function | About 1 second, from a single cold start |
+| Later requests, time spent in AWS | 2 to 30 milliseconds |
+| Memory used | 104 of 512 MB |
+| Plan after the deployment, for what already existed | No changes |
+
+The first run stopped on a missing permission, `apigateway:TagResource`, which AWS's own policy checker says does not exist. The [IAM policies](#iam-policies) section has the details.
 
 ## How the code is organized
 
@@ -21,7 +32,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | `src/NextAurora.Api` | The web host. Adds each module, connects to the database, and starts the app, on Lambda or on your machine. Also holds the migrate function |
 | `src/NextAurora.Catalog` | The Catalog module: domain, queries, and its own database schema |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
-| `infra/bootstrap` | State bucket, GitHub OIDC provider, and the two CI roles. Applied from a laptop |
+| `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
 | `infra/app` | The API's function, role, and logs, API Gateway, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
 
