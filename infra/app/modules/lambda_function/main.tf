@@ -12,6 +12,8 @@ data "archive_file" "package" {
 
 # Terraform owns the log group, so the function never needs logs:CreateLogGroup.
 resource "aws_cloudwatch_log_group" "this" {
+  #checkov:skip=CKV_AWS_158:AWS's own key is enough here. A customer key costs $1 a month.
+  #checkov:skip=CKV_AWS_338:Two weeks is enough to look into a problem in a demo.
   name              = "/aws/lambda/${local.function_name}"
   retention_in_days = 14
 }
@@ -46,6 +48,10 @@ resource "aws_iam_role_policy" "this" {
 }
 
 resource "aws_lambda_function" "this" {
+  #checkov:skip=CKV_AWS_50:One function and one database. The logs already show where the time goes.
+  #checkov:skip=CKV_AWS_116:Every caller waits for the answer, so no failed event is left over to keep.
+  #checkov:skip=CKV_AWS_173:The variables hold no secrets, and AWS encrypts them with its own key.
+  #checkov:skip=CKV_AWS_272:Only the CI role can change the code, so signing would protect against nothing new.
   function_name    = local.function_name
   role             = aws_iam_role.this.arn
   runtime          = "dotnet10"

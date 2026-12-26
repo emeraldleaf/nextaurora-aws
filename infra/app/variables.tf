@@ -1,6 +1,7 @@
 variable "region" {
-  type    = string
-  default = "us-east-1"
+  description = "AWS region for everything in this folder."
+  type        = string
+  default     = "us-east-1"
 }
 
 variable "database_enabled" {
@@ -20,4 +21,14 @@ variable "alarm_email" {
   type        = string
   default     = ""
   sensitive   = true
+}
+
+variable "account_id" {
+  description = "The AWS account to deploy to. Terraform stops if the credentials belong to any other."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.account_id))
+    error_message = "Set account_id to the 12-digit AWS account ID. In CI it comes from the AWS_ACCOUNT_ID secret."
+  }
 }

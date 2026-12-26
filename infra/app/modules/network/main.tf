@@ -4,6 +4,7 @@ locals {
 
 # No internet gateway and no NAT gateway: nothing in here can reach the internet, or be reached from it.
 resource "aws_vpc" "this" {
+  #checkov:skip=CKV2_AWS_11:Nothing here can reach the internet. Flow logs would mostly add cost.
   cidr_block = local.cidr_block
 
   # The endpoint's private DNS name needs both of these.
@@ -20,6 +21,7 @@ resource "aws_default_security_group" "this" {
 }
 
 data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:Only the first two names are used. A new zone sorts after them.
   state = "available"
 
   # Only zones that are on by default, not Local Zones. use1-az3 is the oldest zone in
@@ -48,6 +50,7 @@ resource "aws_subnet" "private" {
 }
 
 resource "aws_security_group" "lambda" {
+  #checkov:skip=CKV2_AWS_5:Attached in another module, which Checkov does not follow.
   name_prefix = "${var.name}-lambda-"
   description = "Functions: out to the database and the endpoint, nothing in"
   vpc_id      = aws_vpc.this.id
@@ -63,6 +66,7 @@ resource "aws_security_group" "lambda" {
 }
 
 resource "aws_security_group" "database" {
+  #checkov:skip=CKV2_AWS_5:Attached in another module, which Checkov does not follow.
   name_prefix = "${var.name}-database-"
   description = "PostgreSQL: in from the functions only"
   vpc_id      = aws_vpc.this.id

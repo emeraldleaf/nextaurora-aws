@@ -1,4 +1,5 @@
 resource "aws_sns_topic" "this" {
+  #checkov:skip=CKV_AWS_26:The messages hold no private data. CloudWatch needs a customer key at $1 a month to use an encrypted topic.
   name = "${var.name}-alarms"
 }
 

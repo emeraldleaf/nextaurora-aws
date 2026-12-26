@@ -4,6 +4,13 @@ resource "aws_db_subnet_group" "this" {
 }
 
 resource "aws_db_instance" "this" {
+  #checkov:skip=CKV_AWS_118:Costs extra. The standard metrics are enough at this size.
+  #checkov:skip=CKV_AWS_129:The API logs its own failed queries.
+  #checkov:skip=CKV2_AWS_30:The API logs its own failed queries.
+  #checkov:skip=CKV_AWS_157:A standby doubles the price, and this is demo data.
+  #checkov:skip=CKV_AWS_161:AWS asks for 300 to 1000 MiB of spare memory for it, and this instance has 1 GB.
+  #checkov:skip=CKV_AWS_293:The database_enabled switch must be able to delete it. See the note at the end.
+  #checkov:skip=CKV_AWS_353:Not needed to find a slow query in a catalog this small.
   identifier     = var.name
   engine         = "postgres"
   engine_version = "18" # The major version the tests use. RDS picks and updates the minor one.
@@ -25,7 +32,10 @@ resource "aws_db_instance" "this" {
   publicly_accessible    = false
   multi_az               = false
 
+  auto_minor_version_upgrade = true
+
   backup_retention_period = 1
+  copy_tags_to_snapshot   = true
   apply_immediately       = true
 
   # Demo data that the migrations put back, so deleting the database keeps nothing. Before it

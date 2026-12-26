@@ -41,6 +41,22 @@ The app creates its tables and sample products on startup, in Development only.
 
 `dotnet test` starts its own PostgreSQL container. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. The tests create a separate database there and drop it afterwards.
 
+## Check the infrastructure
+
+None of this needs an AWS account, and CI runs the same checks on every pull request. You need Terraform, [TFLint](https://github.com/terraform-linters/tflint), and [Checkov](https://www.checkov.io).
+
+```bash
+cd infra
+tflint --init && tflint --recursive --config="$PWD/.tflint.hcl"
+checkov --directory . --framework terraform --compact --quiet
+terraform -chdir=app init -backend=false
+terraform -chdir=app test
+```
+
+The tests in `infra/app/tests` use made-up providers, so they create nothing and cost nothing. They turn the database and the alarm on and off, and check what each module promises. They cannot show that AWS accepts the settings or that the IAM policies allow enough. Only a real deployment does, so each one ends by calling the API.
+
+A Checkov finding this project accepts has a `checkov:skip` comment with the reason, next to the resource.
+
 ## IAM policies to write
 
 These four files start with an empty `Statement` list. Terraform stops with a message naming the file until each one is written.
@@ -50,7 +66,7 @@ These four files start with an empty `Statement` list. Terraform stops with a me
 | `infra/bootstrap/policies/ci-plan.json.tftpl` | `account_id`, `region`, `state_bucket` (ARN), `state_key` |
 | `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above |
 | `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off) |
-| `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`. Needed only when the database is on |
+| `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`. Not deployed until the database is on, but the tests read it |
 
 Use them as `${log_group_arn}` inside the JSON. In `fn-api`, wrap the statement that uses `db_secret_arn` in `%{ if db_secret_arn != null }` and `%{ endif }`, with its comma inside.
 
@@ -66,7 +82,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    ```
 
 2. Copy `infra/bootstrap/terraform.tfvars.example` to `terraform.tfvars` in the same folder and fill it in.
-3. Write the policies above, except `fn-migrate`.
+3. Write the four policies above. `ci-apply` needs more than usual for API Gateway's access log: `logs:CreateLogDelivery`, `logs:GetLogDelivery`, `logs:UpdateLogDelivery`, `logs:DeleteLogDelivery`, `logs:ListLogDeliveries`, `logs:PutResourcePolicy`, `logs:DescribeResourcePolicies`, and `logs:DescribeLogGroups`, all on `*`. Then [check the infrastructure](#check-the-infrastructure).
 4. Apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
 
    ```bash
@@ -96,7 +112,10 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    gh variable set TF_STATE_BUCKET --body <state_bucket>
    gh variable set AWS_PLAN_ROLE_ARN --body <ci_role_arns.plan>
    gh variable set AWS_APPLY_ROLE_ARN --body <ci_role_arns.apply>
+   gh secret set AWS_ACCOUNT_ID
    ```
+
+   The account ID is a secret so that the logs of a public repository hide it. Terraform stops if the credentials belong to any other account.
 
 7. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
 
@@ -159,5 +178,7 @@ cd infra/app
 terraform init -backend-config="bucket=<state_bucket>" -backend-config="region=us-east-1"
 terraform destroy
 ```
+
+It asks for `account_id`.
 
 Bootstrap can stay; it costs next to nothing. Its bucket has `prevent_destroy` set, so removing it is a deliberate edit.

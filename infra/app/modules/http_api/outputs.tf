@@ -1,5 +1,6 @@
 output "url" {
-  value = aws_apigatewayv2_stage.default.invoke_url
+  description = "Public address, without a slash at the end."
+  value       = trimsuffix(aws_apigatewayv2_stage.default.invoke_url, "/")
 }
 
 output "id" {

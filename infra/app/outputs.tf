@@ -1,5 +1,6 @@
 output "api_url" {
-  value = module.http_api.url
+  description = "Public address of the API. Add /health to try it."
+  value       = module.http_api.url
 }
 
 output "migrate_function" {
