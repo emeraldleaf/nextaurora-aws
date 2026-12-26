@@ -13,6 +13,7 @@ locals {
     for name, role in local.ci_roles : name => templatefile("${path.module}/policies/ci-${name}.json.tftpl", {
       account_id   = data.aws_caller_identity.current.account_id
       region       = var.region
+      fn_boundary  = aws_iam_policy.function_boundary.arn
       state_bucket = aws_s3_bucket.state.arn
       state_key    = "app/terraform.tfstate"
     })
@@ -73,4 +74,11 @@ resource "aws_iam_role_policy" "ci" {
       error_message = "TODO: write the statements in infra/bootstrap/policies/ci-${each.key}.json.tftpl."
     }
   }
+}
+
+# Applying also reads everything a plan reads, so ci-apply lists only what it changes.
+resource "aws_iam_role_policy" "ci_apply_reads" {
+  name   = "reads"
+  role   = aws_iam_role.ci["apply"].id
+  policy = local.ci_policies["plan"]
 }

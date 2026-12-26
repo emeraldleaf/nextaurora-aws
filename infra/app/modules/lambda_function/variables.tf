@@ -24,6 +24,11 @@ variable "policy_values" {
   default     = {}
 }
 
+variable "permissions_boundary_arn" {
+  description = "The policy that limits what the execution role can ever do. CI may not create a role without it."
+  type        = string
+}
+
 variable "vpc" {
   description = "Where to attach the function. Leave it null to keep the function outside any VPC."
   type = object({

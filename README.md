@@ -59,14 +59,20 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 
 ## IAM policies
 
-All but `ci-apply` are written. Its file starts with an empty `Statement` list, and Terraform stops with a message naming it until it is written.
+Each role gets only what it needs, and every policy is a file you can read:
 
-`ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off, so a new kind of resource needs its read permissions added there. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real. That role has to be updated from your own machine, with `terraform apply` in `infra/bootstrap`, before a pull request can use it.
+- `ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
+- `ci-apply` lists what a deployment changes. Terraform gives the same role the `ci-plan` policy too, so the reads are written once.
+- `fn-api` and `fn-migrate` are what each function may do.
+- `fn-boundary` is a permissions boundary: the most any function may ever do, whatever its own policy says. `ci-apply` can only create or change a function role that carries it, and cannot edit or remove it. Without it, a deployment could write itself a role with full access and run code with it.
+
+A new kind of resource needs its read permissions in `ci-plan` and its write permissions in `ci-apply`. If a function needs something new, `fn-boundary` has to allow it as well. Those three live in `infra/bootstrap`, which CI cannot change, so apply it from your own machine before merging.
 
 | File | Template values available |
 | --- | --- |
 | `infra/bootstrap/policies/ci-plan.json.tftpl` | `account_id`, `region`, `state_bucket` (ARN), `state_key` |
-| `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above |
+| `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above, and `fn_boundary` (ARN) |
+| `infra/bootstrap/policies/fn-boundary.json.tftpl` | `account_id`, `region` |
 | `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off) |
 | `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`. Not deployed until the database is on, but the tests read it |
 
@@ -84,7 +90,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    ```
 
 2. Copy `infra/bootstrap/terraform.tfvars.example` to `terraform.tfvars` in the same folder and fill it in.
-3. Write the `ci-apply` policy. It needs more than usual for API Gateway's access log: `logs:CreateLogDelivery`, `logs:GetLogDelivery`, `logs:UpdateLogDelivery`, `logs:DeleteLogDelivery`, `logs:ListLogDeliveries`, `logs:PutResourcePolicy`, `logs:DescribeResourcePolicies`, and `logs:DescribeLogGroups`, all on `*`. Then [check the infrastructure](#check-the-infrastructure).
+3. [Check the infrastructure](#check-the-infrastructure).
 4. Apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
 
    ```bash
@@ -125,14 +131,13 @@ After that, work in pull requests: opening one runs the tests and `terraform pla
 
 ## Get an email when the API fails
 
-1. Give `ci-apply` permission to create, tag, and delete an SNS topic with its subscription, and a CloudWatch alarm.
-2. Store your address as a secret, not a variable, so the logs hide it. It is still readable in the Terraform state.
+1. Store your address as a secret, not a variable, so the logs hide it. It is still readable in the Terraform state.
 
    ```bash
    gh secret set ALARM_EMAIL
    ```
 
-3. After the next deployment, click the link in the email from AWS. No alarm reaches you until you do.
+2. After the next deployment, click the link in the email from AWS. No alarm reaches you until you do.
 
 You then get an email when the API returns a 5xx error, at most one until a five-minute period passes without errors. Without the secret there is no alarm.
 
@@ -140,9 +145,8 @@ You then get an email when the API returns a 5xx error, at most one until a five
 
 The network, database, and Secrets Manager endpoint cost about $29 a month, so they are off by default.
 
-1. Give `ci-apply` access to EC2 networking and RDS. The first RDS instance in an account also needs `iam:CreateServiceLinkedRole`, and its managed password needs `kms:DescribeKey`, `secretsmanager:CreateSecret`, and `secretsmanager:TagResource`. It also needs `lambda:InvokeFunction` on `nextaurora-migrate`, and `lambda:PutFunctionConcurrency` and `lambda:DeleteFunctionConcurrency` on `nextaurora-api`.
-2. Leave the network interface permissions in `fn-api` in place when the database is off again: Lambda uses them to detach.
-3. Check that your region offers the instance. An empty list means it does not.
+1. Leave the network interface permissions in `fn-api` in place when the database is off again: Lambda uses them to detach.
+2. Check that your region offers the instance. An empty list means it does not.
 
    ```bash
    aws rds describe-orderable-db-instance-options --engine postgres \
@@ -150,7 +154,7 @@ The network, database, and Secrets Manager endpoint cost about $29 a month, so t
      --query "OrderableDBInstanceOptions[?starts_with(EngineVersion, '18')].EngineVersion"
    ```
 
-4. Check how many functions your account may run at once.
+3. Check how many functions your account may run at once.
 
    ```bash
    aws lambda get-account-settings --region us-east-2 \
@@ -158,7 +162,9 @@ The network, database, and Secrets Manager endpoint cost about $29 a month, so t
    ```
 
    New accounts start low, often at 10, and that already keeps the API from using up the database's connections. Once the number is 120 or more, it no longer does: set the default of `api_max_concurrency` to 20 in `infra/app/variables.tf`. AWS refuses that setting any earlier, because it keeps 100 free for other functions.
-5. Set the default of `database_enabled` to `true` in `infra/app/variables.tf` and merge it. The deployment creates the database, then invokes `nextaurora-migrate` to add the tables and sample products.
+4. Set the default of `database_enabled` to `true` in `infra/app/variables.tf` and merge it. The deployment creates the database, then invokes `nextaurora-migrate` to add the tables and sample products.
+
+   If the API was already deployed, the first run stops with "Provider produced inconsistent final plan". Choose **Re-run failed jobs** in GitHub, and the second run finishes the work. Do it soon: by then the database exists and costs money, but the API is not connected to it. This is a known bug in Terraform's AWS provider ([#34913](https://github.com/hashicorp/terraform-provider-aws/issues/34913), [#38755](https://github.com/hashicorp/terraform-provider-aws/issues/38755)): it overlooks settings added to an existing function when their values are not known yet.
 
 Setting it back to `false` deletes the database and its data. Allow 20 minutes or more, because AWS is slow to release a function's network interfaces.
 

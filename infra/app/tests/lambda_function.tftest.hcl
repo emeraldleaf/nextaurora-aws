@@ -9,6 +9,21 @@ variables {
   handler         = "Sample"
   publish_dir     = "tests"
   policy_template = "tests/policy.json.tftpl"
+
+  permissions_boundary_arn = "arn:aws:iam::111122223333:policy/sample-boundary"
+}
+
+run "role_has_a_ceiling" {
+  command = plan
+
+  module {
+    source = "./modules/lambda_function"
+  }
+
+  assert {
+    condition     = aws_iam_role.this.permissions_boundary == var.permissions_boundary_arn
+    error_message = "The role has no permissions boundary, so CI is not allowed to create it."
+  }
 }
 
 run "attached_and_limited" {

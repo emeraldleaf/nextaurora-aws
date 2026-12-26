@@ -14,6 +14,9 @@ locals {
     } : null
   }
 
+  # infra/bootstrap creates it, where CI cannot change it.
+  function_boundary_arn = "arn:aws:iam::${var.account_id}:policy/nextaurora-fn-boundary"
+
   api_routes = concat(["GET /health"], var.database_enabled ? [
     "GET /api/v1/products",
     "GET /api/v1/products/{id}",
@@ -30,8 +33,11 @@ module "api_function" {
   publish_dir     = local.publish_dir
   policy_template = "${path.root}/policies/fn-api.json.tftpl"
   policy_values   = { db_secret_arn = one(module.database[*].secret_arn) }
-  environment     = local.database_access.environment
-  vpc             = local.database_access.vpc
+
+  permissions_boundary_arn = local.function_boundary_arn
+
+  environment = local.database_access.environment
+  vpc         = local.database_access.vpc
 
   # Each copy keeps up to two database connections, and the small instance accepts roughly 100.
   # A new account is limited to about 10 copies in all, so this matters once AWS raises that.
@@ -48,6 +54,9 @@ module "migrate_function" {
   publish_dir     = local.publish_dir
   policy_template = "${path.root}/policies/fn-migrate.json.tftpl"
   policy_values   = { db_secret_arn = module.database[0].secret_arn }
+
+  permissions_boundary_arn = local.function_boundary_arn
+
   environment     = local.database_access.environment
   vpc             = local.database_access.vpc
   timeout_seconds = 120
