@@ -22,7 +22,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | `src/NextAurora.Catalog` | The Catalog module: domain, queries, and its own database schema |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, and the two CI roles. Applied from a laptop |
-| `infra/app` | The API's function, role, and logs, and API Gateway. When switched on, also the network, the database, and the migrate function. Applied by CI |
+| `infra/app` | The API's function, role, and logs, API Gateway, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
 
 Each module is its own project with one public class, such as `CatalogModule`. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
@@ -101,6 +101,19 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
 7. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
 
 After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
+
+## Get an email when the API fails
+
+1. Give `ci-apply` permission to create, tag, and delete an SNS topic with its subscription, and a CloudWatch alarm. Give `ci-plan` permission to read them.
+2. Store your address as a secret, not a variable, so the logs hide it. It is still readable in the Terraform state.
+
+   ```bash
+   gh secret set ALARM_EMAIL
+   ```
+
+3. After the next deployment, click the link in the email from AWS. No alarm reaches you until you do.
+
+You then get an email when the API returns a 5xx error, at most one until a five-minute period passes without errors. Without the secret there is no alarm.
 
 ## Turn the database on
 

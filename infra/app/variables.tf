@@ -14,3 +14,10 @@ variable "api_max_concurrency" {
   type        = number
   default     = 20
 }
+
+variable "alarm_email" {
+  description = "Who gets an email when the API fails. Empty means no alarm. It comes from a GitHub secret, because this repository is public."
+  type        = string
+  default     = ""
+  sensitive   = true
+}

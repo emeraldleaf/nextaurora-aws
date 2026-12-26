@@ -80,3 +80,13 @@ module "http_api" {
     }
   }
 }
+
+module "alarm" {
+  source = "./modules/alarm"
+  # Only whether an address was given is made public here, not the address.
+  count = nonsensitive(var.alarm_email != "") ? 1 : 0
+
+  name   = "nextaurora"
+  api_id = module.http_api.id
+  email  = var.alarm_email
+}
