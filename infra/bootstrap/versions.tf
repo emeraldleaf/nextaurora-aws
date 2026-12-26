@@ -8,13 +8,13 @@ terraform {
     }
   }
 
-  # The first apply uses local state, because the bucket does not exist yet.
-  # After it succeeds, uncomment this and run the migrate command in the README.
-  # backend "s3" {
-  #   key          = "bootstrap/terraform.tfstate"
-  #   encrypt      = true
-  #   use_lockfile = true
-  # }
+  # A brand new setup needs local state for its first apply, because the bucket does not exist yet.
+  # Comment this block out until then. The README has the steps.
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    encrypt      = true
+    use_lockfile = true
+  }
 }
 
 provider "aws" {

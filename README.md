@@ -91,7 +91,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
 
 2. Copy `infra/bootstrap/terraform.tfvars.example` to `terraform.tfvars` in the same folder and fill it in.
 3. [Check the infrastructure](#check-the-infrastructure).
-4. Apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
+4. Comment out the `backend "s3"` block in `infra/bootstrap/versions.tf`, because the bucket does not exist yet. Then apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
 
    ```bash
    cd infra/bootstrap
@@ -105,7 +105,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    BUCKET=$(terraform output -raw state_bucket)
    ```
 
-   Uncomment the `backend "s3"` block in `versions.tf`, then:
+   Put the `backend "s3"` block back, then:
 
    ```bash
    terraform init -migrate-state \
