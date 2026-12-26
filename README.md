@@ -62,7 +62,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 Each role gets only what it needs, and every policy is a file you can read:
 
 - `ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
-- `ci-apply` lists what a deployment changes. Terraform gives the same role the `ci-plan` policy too, so the reads are written once.
+- `ci-apply` lists what a deployment changes. Terraform gives the same role the `ci-plan` policy too, so the reads are written once. AWS's policy checker says `apigateway:TagResource` does not exist, but creating the API's stage fails without it.
 - `fn-api` and `fn-migrate` are what each function may do.
 - `fn-boundary` is a permissions boundary: the most any function may ever do, whatever its own policy says. `ci-apply` can only create or change a function role that carries it, and cannot edit or remove it. Without it, a deployment could write itself a role with full access and run code with it.
 
