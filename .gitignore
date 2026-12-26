@@ -1,0 +1,12 @@
+bin/
+obj/
+artifacts/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+.DS_Store
+.idea/
+.vs/

@@ -1,0 +1,141 @@
+# NextAurora on AWS
+
+An online store built as a modular monolith: one .NET 10 app on AWS Lambda, behind API Gateway, with PostgreSQL on RDS. Terraform defines the infrastructure and GitHub Actions deploys it. GitHub signs in to AWS with OIDC, so no AWS keys are stored anywhere.
+
+It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora), which runs the same store as five microservices.
+
+## Status
+
+| Step | What it adds | State |
+| --- | --- | --- |
+| 1. Foundation | Function, API, logs, CI/CD, `GET /health` | Written, not yet deployed |
+| 2. Catalog | List, view, and search products from RDS | Code, tests, network and database written; signing in to the database, the migrate function and the routes are next |
+| 3. Orders | Place an order and reserve stock in one transaction | Planned |
+| 4. Images | Product images on S3 | Planned |
+| 5. Background work | Payment, shipping, and notification from an SQS queue | Planned |
+
+## How the code is organized
+
+| Path | What it holds |
+| --- | --- |
+| `src/NextAurora.Api` | The web host. Adds each module and starts the app, on Lambda or on your machine |
+| `src/NextAurora.Catalog` | The Catalog module: domain, queries, and its own database schema |
+| `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
+| `infra/bootstrap` | State bucket, GitHub OIDC provider, and the two CI roles. Applied from a laptop |
+| `infra/app` | Function, API, logs, and the function's role, plus the network and database when switched on. Applied by CI |
+| `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
+
+Each module is its own project with one public class, such as `CatalogModule`. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
+
+## Run it locally
+
+You need the .NET 10 SDK and PostgreSQL.
+
+```bash
+docker run -d --name nextaurora-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18-alpine
+dotnet run --project src/NextAurora.Api
+curl "http://localhost:5080/api/v1/products?pageSize=3"
+```
+
+The app creates its tables and sample products on startup, in Development only.
+
+`dotnet test` starts its own PostgreSQL container. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. The tests create a separate database there and drop it afterwards.
+
+## IAM policies to write
+
+These three files start with an empty `Statement` list. Terraform stops with a message naming the file until each one is written.
+
+| File | Template values available |
+| --- | --- |
+| `infra/bootstrap/policies/ci-plan.json.tftpl` | `account_id`, `region`, `state_bucket` (ARN), `state_key` |
+| `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above |
+| `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off) |
+
+Use them as `${log_group_arn}` inside the JSON. Wrap the statement that uses `db_secret_arn` in `%{ if db_secret_arn != null }` and `%{ endif }`, with its comma inside.
+
+## First deployment
+
+You also need Terraform 1.11 or later, the AWS CLI signed in to your account, and the GitHub CLI.
+
+1. Create the GitHub repository, without pushing yet, then get its two IDs. The OIDC trust policies need them.
+
+   ```bash
+   gh repo create nextaurora-aws --public --source .
+   gh api repos/{owner}/{repo} --jq '.owner.id, .id'
+   ```
+
+2. Copy `infra/bootstrap/terraform.tfvars.example` to `terraform.tfvars` in the same folder and fill it in.
+3. Write the three policies above.
+4. Apply bootstrap. CI cannot do this, because it creates the role CI signs in with.
+
+   ```bash
+   cd infra/bootstrap
+   terraform init
+   terraform apply
+   ```
+
+5. Move bootstrap's state into the new bucket. Save the bucket name first, because `terraform output` stops working once the backend changes.
+
+   ```bash
+   BUCKET=$(terraform output -raw state_bucket)
+   ```
+
+   Uncomment the `backend "s3"` block in `versions.tf`, then:
+
+   ```bash
+   terraform init -migrate-state \
+     -backend-config="bucket=$BUCKET" \
+     -backend-config="region=us-east-1"
+   ```
+
+6. Tell GitHub where to deploy, using the values from `terraform output`.
+
+   ```bash
+   gh variable set AWS_REGION --body us-east-1
+   gh variable set TF_STATE_BUCKET --body <state_bucket>
+   gh variable set AWS_PLAN_ROLE_ARN --body <ci_role_arns.plan>
+   gh variable set AWS_APPLY_ROLE_ARN --body <ci_role_arns.apply>
+   ```
+
+7. Commit and push to `main`. The workflow's last step prints `api_url`; `curl` it with `/health` on the end.
+
+After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
+
+## Turn the database on
+
+The network, database, and Secrets Manager endpoint cost about $29 a month, so they are off by default.
+
+1. Give the CI roles access to EC2 networking and RDS. The first RDS instance in an account also needs `iam:CreateServiceLinkedRole`, and its managed password needs `kms:DescribeKey`, `secretsmanager:CreateSecret`, and `secretsmanager:TagResource`.
+2. Give `fn-api` the six network interface permissions a function in a VPC needs, and read access to `db_secret_arn`. Leave the network interface permissions in place when the database is off: Lambda uses them to detach.
+3. Check that your region offers the instance. An empty list means it does not.
+
+   ```bash
+   aws rds describe-orderable-db-instance-options --engine postgres \
+     --db-instance-class db.t4g.micro --region us-east-1 \
+     --query "OrderableDBInstanceOptions[?starts_with(EngineVersion, '18')].EngineVersion"
+   ```
+
+4. Set the default of `database_enabled` to `true` in `infra/app/variables.tf` and merge it.
+
+Setting it back to `false` deletes the database and its data. Allow 20 minutes or more, because AWS is slow to release a function's network interfaces.
+
+## Lessons for coding agents
+
+Each clone has its own lesson store, so run this once after cloning. It installs the hooks, loads the two lesson files, and retires starter lessons about tools this repo does not use.
+
+```bash
+./okl/setup.sh
+```
+
+Edit lessons in the files under `okl/` and run it again, rather than changing the store.
+
+## Tear down
+
+```bash
+dotnet publish src/NextAurora.Api -c Release -o artifacts/api
+cd infra/app
+terraform init -backend-config="bucket=<state_bucket>" -backend-config="region=us-east-1"
+terraform destroy
+```
+
+Bootstrap can stay; it costs next to nothing. Its bucket has `prevent_destroy` set, so removing it is a deliberate edit.

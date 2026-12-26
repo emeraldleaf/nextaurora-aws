@@ -1,0 +1,74 @@
+locals {
+  function_name = "nextaurora-${var.name}"
+  policy        = templatefile(var.policy_template, merge(var.policy_values, { log_group_arn = aws_cloudwatch_log_group.this.arn }))
+}
+
+data "archive_file" "package" {
+  type             = "zip"
+  source_dir       = var.publish_dir
+  output_path      = "${path.root}/../../artifacts/${var.name}.zip"
+  output_file_mode = "0644"
+}
+
+# Terraform owns the log group, so the function never needs logs:CreateLogGroup.
+resource "aws_cloudwatch_log_group" "this" {
+  name              = "/aws/lambda/${local.function_name}"
+  retention_in_days = 14
+}
+
+data "aws_iam_policy_document" "trust" {
+  statement {
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name               = "nextaurora-fn-${var.name}"
+  assume_role_policy = data.aws_iam_policy_document.trust.json
+}
+
+resource "aws_iam_role_policy" "this" {
+  name   = "permissions"
+  role   = aws_iam_role.this.id
+  policy = local.policy
+
+  lifecycle {
+    precondition {
+      condition     = length(jsondecode(local.policy).Statement) > 0
+      error_message = "TODO: write the statements in ${var.policy_template}."
+    }
+  }
+}
+
+resource "aws_lambda_function" "this" {
+  function_name    = local.function_name
+  role             = aws_iam_role.this.arn
+  runtime          = "dotnet10"
+  architectures    = ["arm64"]
+  handler          = var.handler
+  filename         = data.archive_file.package.output_path
+  source_code_hash = data.archive_file.package.output_base64sha256
+  memory_size      = var.memory_mb
+  timeout          = 10
+
+  logging_config {
+    log_format = "JSON"
+    log_group  = aws_cloudwatch_log_group.this.name
+  }
+
+  dynamic "vpc_config" {
+    for_each = var.vpc[*]
+
+    content {
+      subnet_ids         = vpc_config.value.subnet_ids
+      security_group_ids = vpc_config.value.security_group_ids
+    }
+  }
+
+  depends_on = [aws_iam_role_policy.this]
+}

@@ -1,0 +1,130 @@
+{
+ "_comment": "Decisions for this repository. Load with: okl seed okl/nextaurora-aws.json",
+ "nodes": [
+  {
+   "key": "modular_monolith",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet",
+   "title": "One modular monolith on Lambda: no Wolverine, gRPC, Redis, RabbitMQ or Aspire",
+   "body": "why: five services cost more to run and connect than this store needs. Modules call each other in-process through one public class, share one PostgreSQL database with a schema each, and use SQS for background work. Lessons about those five tools come from the older NextAurora repo and do not apply here. Trade-off accepted: all web modules share one IAM role.",
+   "aliases": [
+    "microservices",
+    "wolverine",
+    "grpc",
+    "redis caching",
+    "rabbitmq"
+   ],
+   "triggers": [
+    "should we add redis caching to product search",
+    "add the Orders module",
+    "how should Orders talk to Catalog",
+    "add caching",
+    "choose a messaging library"
+   ],
+   "found_by": "Design doc \"NextAurora on AWS\", Why a modular monolith; README.md, How the code is organized"
+  },
+  {
+   "key": "no_nat_gateway",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "Private subnets with VPC endpoints and no NAT gateway",
+   "body": "why: functions need only the database and a few AWS APIs, so nothing in the VPC gets a route to the internet. Each new AWS service the app calls from the VPC needs its own endpoint, about $14.60 a month in two zones. Rejected: a NAT gateway.",
+   "aliases": [
+    "nat gateway",
+    "internet access"
+   ],
+   "triggers": [
+    "call an external API from the app",
+    "add a new AWS service to the app",
+    "send email from the worker"
+   ],
+   "found_by": "Design doc \"NextAurora on AWS\", Network and data security"
+  },
+  {
+   "key": "database_switch",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,terraform",
+   "title": "database_enabled turns the paid parts on and off, and turning it off deletes the data",
+   "body": "why: the database and endpoint are nearly all of the monthly cost, and this is a demo. The instance has no final snapshot and no deletion protection because migrations restore the demo data. Change both before it holds real data. /health must keep working while it is off.",
+   "aliases": [
+    "turn off the database",
+    "save money"
+   ],
+   "triggers": [
+    "reduce the AWS bill",
+    "destroy the database",
+    "add a resource that costs money by the hour"
+   ],
+   "found_by": "Design doc \"NextAurora on AWS\", Cost and teardown; infra/app/variables.tf"
+  },
+  {
+   "key": "two_ci_roles",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security,terraform",
+   "title": "Two CI roles: pull requests plan read-only, only main applies",
+   "body": "why: a pull request must not be able to change AWS. It plans with -lock=false because taking the lock writes to S3, which AWS guidance would otherwise grant to a plan role. Function roles are nextaurora-fn-* and CI roles nextaurora-ci-*, so the apply role cannot edit itself.",
+   "aliases": [
+    "lock=false",
+    "ci-plan",
+    "ci-apply"
+   ],
+   "triggers": [
+    "change the deploy workflow",
+    "terraform plan in a pull request",
+    "rename an IAM role"
+   ],
+   "found_by": "Design doc \"NextAurora on AWS\", How a change ships; infra/bootstrap/github_oidc.tf"
+  },
+  {
+   "key": "migrations_run_in_vpc",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet",
+   "title": "Migrations run in a separate migrate function that CI invokes, never at app startup on AWS",
+   "body": "why: GitHub runners cannot reach a private database, and several environments starting together would migrate at once. The app migrates at startup in Development only.",
+   "aliases": [
+    "ef migrations",
+    "MigrateAsync",
+    "migrations on deploy"
+   ],
+   "triggers": [
+    "run the EF migrations when we deploy",
+    "run EF Core migrations on AWS",
+    "deploy a schema change",
+    "add a migration"
+   ],
+   "found_by": "Design doc \"NextAurora on AWS\", Step 2: Catalog; src/NextAurora.Api/Program.cs"
+  },
+  {
+   "key": "iam_policies_by_hand",
+   "type": "Rule",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "The owner writes the IAM policy files by hand: do not fill them in",
+   "body": "why: writing them is part of what this project is for. The .json.tftpl files under policies/ start with an empty Statement list, and Terraform stops with a message until each is written. Explain, review and list the actions needed, but leave the statements to the owner unless asked.",
+   "aliases": [
+    "policy template",
+    "empty Statement"
+   ],
+   "triggers": [
+    "write the ci-apply policy",
+    "Terraform stops with TODO: write the statements",
+    "add permissions for a new service"
+   ],
+   "found_by": "README.md, IAM policies to write",
+   "symptom": "an agent fills in a policies/*.json.tftpl file to make a plan pass",
+   "fix": "list the actions and resources needed and let the owner write them"
+  }
+ ],
+ "edges": []
+}

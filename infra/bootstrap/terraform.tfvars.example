@@ -1,0 +1,6 @@
+region            = "us-east-1"
+state_bucket_name = "nextaurora-tfstate-CHANGE-ME"
+github_owner      = "your-github-name"
+github_owner_id   = 0
+github_repo       = "nextaurora-aws"
+github_repo_id    = 0

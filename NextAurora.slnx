@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NextAurora.Api/NextAurora.Api.csproj" />
+    <Project Path="src/NextAurora.Catalog/NextAurora.Catalog.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NextAurora.Tests/NextAurora.Tests.csproj" />
+  </Folder>
+</Solution>

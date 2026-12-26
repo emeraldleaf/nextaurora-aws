@@ -1,0 +1,916 @@
+{
+ "_comment": "AWS and Terraform lessons. Each cites the page it was read from, or the run it was observed in. Load with: okl seed okl/aws-terraform.json",
+ "nodes": [
+  {
+   "key": "tag_terraform",
+   "type": "Vocabulary",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "title": "terraform",
+   "body": "Terraform language, state, modules, providers and pipelines."
+  },
+  {
+   "key": "tag_aws",
+   "type": "Vocabulary",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "title": "aws",
+   "body": "AWS services, IAM and serverless design."
+  },
+  {
+   "key": "tf_secret_in_state",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,security",
+   "title": "sensitive = true hides a value from output but still writes it to state in plain text",
+   "body": "Regular arguments and data source results are stored in the state file, so a password passed to a resource, or read with the aws_secretsmanager_secret_version data source, is readable by anyone who can read state. Three features keep it out: a service-managed password, an ephemeral resource (Terraform 1.10+), or a write-only argument such as password_wo (1.11+), which is sent again only when its _version argument changes.",
+   "symptom": "a password, token or key is passed to a normal argument or read through a data source, and marked sensitive",
+   "fix": "let the service manage the secret; otherwise use an ephemeral resource with a write-only (_wo) argument",
+   "aliases": [
+    "password in tfstate",
+    "sensitive variable",
+    "write-only argument"
+   ],
+   "triggers": [
+    "pass a database password to a Terraform resource",
+    "read a secret from Secrets Manager in Terraform",
+    "add an API key variable to the Terraform config",
+    "secret shows up in terraform.tfstate"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Keep secrets out of state (read 2026-12-26)"
+  },
+  {
+   "key": "tf_rds_managed_password",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws,security",
+   "title": "Let RDS own the master password: manage_master_user_password = true",
+   "body": "RDS generates the password, keeps it in Secrets Manager and rotates it every seven days by default, so Terraform never handles it. The cost of rotation is in the app: a connection string built once at startup stops working after a rotation. It is not supported on an instance that is the source of a read replica (except SQL Server and Db2); use password_wo there.",
+   "symptom": "an aws_db_instance with a password argument, or an app that reads the database password once and fails to log in about a week later",
+   "fix": "set manage_master_user_password = true; in the app, read the secret again when a login fails",
+   "aliases": [
+    "RDS password rotation",
+    "password authentication failed after a week"
+   ],
+   "triggers": [
+    "create an RDS instance in Terraform",
+    "connect a Lambda function to RDS",
+    "password authentication failed for user after rotation",
+    "build the Postgres connection string from Secrets Manager"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Keep secrets out of state; https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_s3_native_lock",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws",
+   "title": "Lock S3 state with use_lockfile = true; DynamoDB locking is deprecated",
+   "body": "S3 native locking is generally available from Terraform 1.11, and HashiCorp says DynamoDB locking will be removed. The lock is an object named <key>.tflock beside the state. The role needs s3:DeleteObject on that lock file only: Terraform never deletes the state object.",
+   "symptom": "a backend block with dynamodb_table, or a CI role that fails with AccessDenied releasing the state lock",
+   "fix": "set use_lockfile = true and required_version >= 1.11; grant GetObject, PutObject and DeleteObject on <key>.tflock",
+   "aliases": [
+    "dynamodb lock table",
+    "Error acquiring the state lock",
+    "tflock"
+   ],
+   "triggers": [
+    "set up a Terraform remote backend on S3",
+    "Terraform state locking",
+    "write the IAM policy for the Terraform state bucket",
+    "Error releasing the state lock AccessDenied"
+   ],
+   "found_by": "https://developer.hashicorp.com/terraform/language/backend/s3; https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/backend.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_state_bucket_controls",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws,security",
+   "title": "A state bucket needs versioning, Block Public Access, a TLS-only policy and access to exact keys",
+   "body": "State can hold secrets and is the only record of what Terraform owns. Versioning is the way back from a damaged state. AWS also recommends a customer managed KMS key, so that reading state needs a second permission; it costs money, so choose it deliberately. Scope each role to its own state object and lock file, not to the bucket.",
+   "symptom": "a state bucket without versioning or Block Public Access, or a role allowed s3:* on it",
+   "fix": "enable versioning and Block Public Access, deny requests where aws:SecureTransport is false, and grant access to the state key and its .tflock only",
+   "aliases": [
+    "tfstate bucket",
+    "terraform state bucket policy"
+   ],
+   "triggers": [
+    "create the S3 bucket for Terraform state",
+    "harden the Terraform state bucket",
+    "who can read our Terraform state",
+    "restore a corrupted Terraform state file"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Enable encryption and access controls; https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/backend.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_no_state_or_plan_in_git",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,security",
+   "title": "State files, saved plans and secret .tfvars never go in git; the lock file always does",
+   "body": "Do not commit *.tfstate*, .terraform/, plan files made with -out, or .tfvars files with sensitive values. Do commit .terraform.lock.hcl and all .tf files. The same care applies to a saved plan uploaded as a CI artifact, especially in a public repository.",
+   "symptom": "a tfplan or tfstate file in a commit or a public build artifact, or .terraform.lock.hcl in .gitignore",
+   "fix": "ignore state, plans, .terraform/ and secret tfvars; commit .terraform.lock.hcl",
+   "aliases": [
+    "commit tfplan",
+    "gitignore terraform"
+   ],
+   "triggers": [
+    "write a .gitignore for a Terraform repo",
+    "upload the terraform plan as a build artifact",
+    "should I commit terraform.lock.hcl"
+   ],
+   "found_by": "https://developer.hashicorp.com/terraform/language/style#gitignore (read 2026-12-26)"
+  },
+  {
+   "key": "tf_detach_before_destroy",
+   "type": "Defect",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws",
+   "title": "Removing something still in use: Terraform deletes it BEFORE updating the resource that used it",
+   "body": "When a resource leaves the configuration and another resource only stops referencing it, the default order is delete first, update second. AWS refuses to delete a security group or subnet that a function is still attached to, so the apply waits and times out. create_before_destroy on the removed resource reverses the order. It has to be applied while the resource still exists: a removed block no longer carries the setting, but state does. Fixed names collide when a replacement is created first, so use name_prefix.",
+   "symptom": "an apply hangs on \"Still destroying\" for a security group or subnet, or fails with DependencyViolation, after a feature flag is turned off",
+   "fix": "add lifecycle { create_before_destroy = true } to the resource others attach to, and name_prefix in place of name",
+   "aliases": [
+    "DependencyViolation",
+    "security group still destroying",
+    "resource has a dependent object"
+   ],
+   "triggers": [
+    "turn off a feature flag that removes a security group",
+    "destroy a security group attached to a Lambda function",
+    "terraform destroy hangs on security group",
+    "make the database optional with count",
+    "move a Lambda function out of a VPC"
+   ],
+   "found_by": "Observed 2026-12-26 with Terraform 1.17.3: terraform_data pair with and without create_before_destroy. State behaviour: https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle"
+  },
+  {
+   "key": "tf_for_each_over_count",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Use for_each for a list of distinct things; count renumbers them when one is removed",
+   "body": "count identifies instances by position. Removing the first of three names planned a replacement of the other two and a deletion, where for_each planned one deletion. count is right for an on/off switch or identical copies.",
+   "symptom": "removing one item from a list makes the plan replace unrelated resources",
+   "fix": "use for_each over a map or toset(list) keyed by a stable name; keep count for 0-or-1 and identical copies",
+   "aliases": [
+    "count index shift",
+    "plan wants to replace everything"
+   ],
+   "triggers": [
+    "create several subnets or queues from a list",
+    "removing an item from a Terraform list recreates the others",
+    "count or for_each"
+   ],
+   "found_by": "Observed 2026-12-26 with Terraform 1.17.3 plan; https://developer.hashicorp.com/terraform/language/style#dynamic-resource-count"
+  },
+  {
+   "key": "tf_moved_blocks",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Renaming a resource or moving it into a module destroys it unless a moved block says otherwise",
+   "body": "Terraform reads a new address as a new object: it plans a destroy and a create. For a database that is data loss. A moved block makes the plan update the address only.",
+   "symptom": "a refactor with no intended change plans \"destroy\" and \"create\" for the same thing",
+   "fix": "add moved { from = ... to = ... } in the same change, and check that the plan destroys nothing",
+   "aliases": [
+    "terraform refactor",
+    "state mv"
+   ],
+   "triggers": [
+    "rename a Terraform resource",
+    "move resources into a module",
+    "split main.tf into modules",
+    "plan shows destroy and create after a rename"
+   ],
+   "found_by": "https://developer.hashicorp.com/terraform/language/modules/develop/refactoring (read 2026-12-26)"
+  },
+  {
+   "key": "tf_prevent_destroy_limits",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "prevent_destroy does not protect a resource whose block is deleted",
+   "body": "The rule lives in the configuration, not in state. Delete the resource block, or the module that holds it, and Terraform destroys the object anyway. For a database use the service control as well.",
+   "symptom": "relying on prevent_destroy alone to protect a database or bucket",
+   "fix": "also set deletion_protection on databases and keep a final snapshot; use a removed block or state rm to forget an object without destroying it",
+   "aliases": [
+    "protect database from terraform destroy"
+   ],
+   "triggers": [
+    "stop Terraform from deleting the database",
+    "protect a production bucket in Terraform",
+    "remove a resource from Terraform without destroying it"
+   ],
+   "found_by": "https://developer.hashicorp.com/terraform/language/meta-arguments/lifecycle#prevent_destroy (read 2026-12-26)"
+  },
+  {
+   "key": "tf_validate_is_not_proof",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "validate and mocked tests never contact AWS; only a real plan and apply prove the change",
+   "body": "terraform validate checks syntax and types, not whether a provider accepts a value. A mocked test invents the answers. Neither finds a missing IAM permission, an instance class that does not support an engine version, or a name already taken.",
+   "symptom": "infrastructure is called working because validate and mock tests pass",
+   "fix": "say what was simulated; prove it with a plan against the account, then an apply",
+   "aliases": [
+    "terraform validate passes but apply fails"
+   ],
+   "triggers": [
+    "check that the Terraform works",
+    "test Terraform without an AWS account",
+    "apply failed but validate passed"
+   ],
+   "found_by": "https://developer.hashicorp.com/terraform/language/style#code-validation; https://developer.hashicorp.com/terraform/language/tests (read 2026-12-26)"
+  },
+  {
+   "key": "tf_test_applies_for_real",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws",
+   "title": "terraform test creates real, billable infrastructure unless told otherwise",
+   "body": "Each run block defaults to command = apply against the real provider. Use command = plan for logic, or mock_provider for a test that needs no account.",
+   "symptom": "a .tftest.hcl run block with no command and no mock_provider",
+   "fix": "set command = plan or add mock_provider; keep real applies for a separate account",
+   "aliases": [
+    "tftest",
+    "terraform test cost"
+   ],
+   "triggers": [
+    "write tests for a Terraform module",
+    "add terraform test to CI",
+    "unit test Terraform"
+   ],
+   "found_by": "https://developer.hashicorp.com/terraform/language/tests (read 2026-12-26)"
+  },
+  {
+   "key": "tf_drift_schedule",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Detect drift with a scheduled plan -detailed-exitcode, not with -refresh-only",
+   "body": "Exit code 0 means no difference, 1 an error, 2 drift or pending changes. AWS reports that -refresh-only -detailed-exitcode returned 2 with no drift (Terraform 1.17.0, provider 6.70.0). Do not add -minimal-refresh: it misses changes made outside Terraform.",
+   "symptom": "nobody notices a console change until the next deployment reverts it",
+   "fix": "schedule terraform plan -detailed-exitcode, and have a person review exit code 2",
+   "aliases": [
+    "someone changed it in the console",
+    "configuration drift"
+   ],
+   "triggers": [
+    "detect changes made in the AWS console",
+    "schedule a drift check",
+    "terraform plan shows changes nobody made"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Detect drift (read 2026-12-26)"
+  },
+  {
+   "key": "tf_allowed_account_ids",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws,security",
+   "title": "Set allowed_account_ids so a wrong profile cannot apply to the wrong account",
+   "body": "The provider stops before changing anything when the credentials belong to another account. It guards against a stale AWS_PROFILE and a pipeline that picked up the wrong role. In a public repository, pass the ID as a variable.",
+   "symptom": "a provider \"aws\" block with no allowed_account_ids, run from a laptop with several profiles",
+   "fix": "set allowed_account_ids = [var.account_id] in every aws provider block",
+   "aliases": [
+    "wrong AWS account",
+    "AWS_PROFILE"
+   ],
+   "triggers": [
+    "configure the AWS provider",
+    "run Terraform from a laptop",
+    "applied to the wrong account"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Guard against applying to the wrong account (read 2026-12-26)"
+  },
+  {
+   "key": "tf_module_earns_its_place",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Write a module for a concept, not a wrapper around one resource; keep the tree flat",
+   "body": "If the best name for a module is the name of its main resource type, use the resource directly. Let the root module wire modules together through inputs and outputs, in place of modules calling modules.",
+   "symptom": "a module that holds one resource and passes every argument through, or modules nested several deep",
+   "fix": "inline thin wrappers; compose flat modules in the root",
+   "aliases": [
+    "terraform module structure",
+    "wrapper module"
+   ],
+   "triggers": [
+    "create a Terraform module",
+    "split Terraform into modules",
+    "organize Terraform code"
+   ],
+   "found_by": "https://developer.hashicorp.com/terraform/language/modules/develop; https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/structure.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_variable_needs_a_reason",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Expose a variable only when a caller has a concrete reason to change it; give it a type and description",
+   "body": "Adding an optional variable later breaks nobody; removing one breaks every caller. Repeated literals inside a module belong in locals. Leave out the default when the right value depends on the environment.",
+   "symptom": "a module with a variable for every argument, or variables without a type or description",
+   "fix": "hard-code or use locals until a second value is needed; type and describe every variable",
+   "aliases": [
+    "too many variables"
+   ],
+   "triggers": [
+    "add variables to a Terraform module",
+    "make the module configurable"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/structure.html; https://developer.hashicorp.com/terraform/language/style#variables (read 2026-12-26)"
+  },
+  {
+   "key": "tf_output_from_resource",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Build outputs from resource attributes, not from input variables",
+   "body": "An output that returns var.bucket_name carries no dependency, so a caller can create things that use the bucket before the bucket exists.",
+   "symptom": "an intermittent \"does not exist\" on the first apply that a second apply fixes",
+   "fix": "output the attribute, such as aws_s3_bucket.this.id",
+   "aliases": [
+    "works on second apply",
+    "terraform race on first apply"
+   ],
+   "triggers": [
+    "add outputs to a Terraform module",
+    "first apply fails and the second succeeds"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/structure.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_providers_in_root",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Only root modules declare provider blocks; every module declares required_providers",
+   "body": "A child module states which providers it needs and inherits the configured ones, or receives an alias through providers = {}.",
+   "symptom": "a provider block inside a reusable module",
+   "fix": "move the provider block to the root; keep required_providers in the module",
+   "aliases": [
+    "provider in module"
+   ],
+   "triggers": [
+    "write a reusable Terraform module",
+    "deploy a module to two regions"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/structure.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_lock_providers",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Commit .terraform.lock.hcl for every platform, and use init -lockfile=readonly in CI",
+   "body": "The lock file fixes exact provider versions and checksums. readonly makes a job fail in place of quietly changing it. If laptops and CI differ in OS or CPU, record all platforms.",
+   "symptom": "CI fails with a checksum mismatch, or installs a provider version nobody reviewed",
+   "fix": "run terraform providers lock -platform=linux_amd64 -platform=darwin_arm64, commit it, and add -lockfile=readonly to CI",
+   "aliases": [
+    "provider checksum",
+    "does not match any of the checksums"
+   ],
+   "triggers": [
+    "set up Terraform in CI",
+    "upgrade the AWS provider",
+    "provider checksum mismatch in CI"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/version.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_major_provider_upgrade",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws",
+   "title": "Upgrade a major AWS provider version only from a clean plan on the latest minor",
+   "body": "Go to the last release of the current major, fix every deprecation until the plan is clean, change the constraint, run init -upgrade, and plan again. Apply outside production first.",
+   "symptom": "a provider major upgrade mixed with other changes, giving a plan nobody can read",
+   "fix": "make the upgrade its own change, in the order above",
+   "aliases": [
+    "provider v6 upgrade"
+   ],
+   "triggers": [
+    "bump the AWS provider to a new major version",
+    "Dependabot opened a Terraform provider PR"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/version.html, Upgrade major versions in steps (read 2026-12-26)"
+  },
+  {
+   "key": "tf_static_scan",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,security",
+   "title": "Scan Terraform in CI with TFLint and one of Checkov or Trivy, at pinned versions",
+   "body": "fmt and validate do not find an open security group, an unencrypted volume or an unpinned provider. Suppress a finding next to the resource, with the reason.",
+   "symptom": "CI runs only fmt and validate on infrastructure code",
+   "fix": "add TFLint with the AWS ruleset and a security scanner to the pull request job",
+   "aliases": [
+    "tflint",
+    "checkov",
+    "trivy config"
+   ],
+   "triggers": [
+    "add Terraform checks to the pipeline",
+    "lint Terraform",
+    "find insecure Terraform before it ships"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Perform static analysis; https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/version.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_oidc_exact_subject",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "A GitHub OIDC trust policy must match the exact subject with StringEquals",
+   "body": "Restrict both aud and sub. A wildcard subject can let a pull request, or another branch, assume a deployment role. IAM rejects a GitHub trust policy with no sub (or job_workflow_ref) condition.",
+   "symptom": "StringLike with * in token.actions.githubusercontent.com:sub",
+   "fix": "use StringEquals on aud and on the full sub, one role per subject",
+   "aliases": [
+    "github actions aws credentials",
+    "AssumeRoleWithWebIdentity"
+   ],
+   "triggers": [
+    "let GitHub Actions deploy to AWS",
+    "write an OIDC trust policy",
+    "Not authorized to perform sts:AssumeRoleWithWebIdentity"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Use GitHub Actions with OIDC (read 2026-12-26)"
+  },
+  {
+   "key": "aws_oidc_subject_format",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "The GitHub OIDC subject changes with repo age, rename, and use of an environment",
+   "body": "Repositories created after July 15, 2026, and those renamed or transferred after it, put numeric IDs in the subject: repo:owner@123/repo@456:ref:refs/heads/main. A job that names an environment sends :environment:NAME in place of the branch or pull_request form, so adding an environment breaks a branch-based trust policy.",
+   "symptom": "AssumeRoleWithWebIdentity is refused after a rename, on a new repository, or after adding environment: to a job",
+   "fix": "match the format the repository sends; when sub names an environment, also check the ref claim",
+   "aliases": [
+    "immutable subject claims",
+    "Not authorized to perform sts:AssumeRoleWithWebIdentity"
+   ],
+   "triggers": [
+    "add a GitHub environment with approval to the deploy job",
+    "rename the GitHub repository",
+    "new repo cannot assume the AWS role",
+    "OIDC stopped working"
+   ],
+   "found_by": "https://docs.github.com/en/actions/reference/security/oidc; https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_passrole_scope",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "Limit iam:PassRole to named roles and one service",
+   "body": "PassRole on * lets a deployer hand any role in the account to a function it controls, which is privilege escalation. Tag conditions on the role are not reliable for this.",
+   "symptom": "iam:PassRole with Resource \"*\"",
+   "fix": "name the role ARNs or a prefix, and add iam:PassedToService = lambda.amazonaws.com",
+   "aliases": [
+    "iam:PassRole",
+    "is not authorized to perform: iam:PassRole"
+   ],
+   "triggers": [
+    "write the CI deployment policy",
+    "User is not authorized to perform iam:PassRole",
+    "let CI create Lambda functions"
+   ],
+   "found_by": "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_passrole.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_boundary_for_role_creators",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "A pipeline that creates roles needs a permissions boundary on them, not only a name prefix",
+   "body": "A role that can write role policies can grant a function more than it holds itself. A boundary caps what any created role can do. Require it with an iam:PermissionsBoundary condition on CreateRole and PutRolePolicy.",
+   "symptom": "a CI role with iam:CreateRole and iam:PutRolePolicy limited only by resource name",
+   "fix": "attach a boundary policy to every created role and require it in the CI role",
+   "aliases": [
+    "privilege escalation",
+    "permissions boundary"
+   ],
+   "triggers": [
+    "write the Terraform apply role",
+    "CI creates IAM roles",
+    "review the deployment role for escalation"
+   ],
+   "found_by": "https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html, Use permissions boundaries (read 2026-12-26)"
+  },
+  {
+   "key": "aws_validate_policies",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "Check IAM policies with Access Analyzer before they deploy",
+   "body": "aws accessanalyzer validate-policy flags broad wildcards, invalid actions and open OIDC trust. check-no-new-access fails when a change grants more than the deployed version.",
+   "symptom": "an IAM policy is reviewed only by eye",
+   "fix": "run validate-policy on each policy document, and fail on errors and security warnings",
+   "aliases": [
+    "access analyzer",
+    "least privilege"
+   ],
+   "triggers": [
+    "write an IAM policy by hand",
+    "review an IAM policy",
+    "is this policy least privilege"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Continually validate IAM policies (read 2026-12-26)"
+  },
+  {
+   "key": "aws_lambda_vpc_permissions",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "A VPC function needs six EC2 actions on *, plus a Deny that stops its own code using them",
+   "body": "CreateNetworkInterface, DescribeNetworkInterfaces, DescribeSubnets, DeleteNetworkInterface, AssignPrivateIpAddresses and UnassignPrivateIpAddresses. The function code receives them too. A Deny on the same actions conditioned on lambda:SourceFunctionArn blocks the code and not the Lambda service.",
+   "symptom": "creating or updating a function with vpc_config fails because the execution role cannot create a network interface",
+   "fix": "allow the six actions on *, and deny them where lambda:SourceFunctionArn is this function",
+   "aliases": [
+    "CreateNetworkInterface on EC2",
+    "execution role does not have permissions"
+   ],
+   "triggers": [
+    "attach a Lambda function to a VPC",
+    "write the execution role for a VPC Lambda",
+    "The provided execution role does not have permissions to call CreateNetworkInterface on EC2"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_private_vpc_needs_endpoints",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "A VPC function has no internet: every AWS API it calls needs an endpoint or a NAT gateway",
+   "body": "Putting it in a public subnet does not help, because it gets no public address. A missing route shows as a timeout, not as AccessDenied. An interface endpoint with private DNS lets the SDK work unchanged; it also needs a security group that admits the function on 443, and it bills by the hour in each zone. Logs are sent by the Lambda service and need no endpoint.",
+   "symptom": "an SDK call from a VPC function hangs until the function times out",
+   "fix": "add an interface endpoint with private DNS for each service, and allow 443 from the function security group",
+   "aliases": [
+    "lambda timeout secrets manager",
+    "no internet access in VPC"
+   ],
+   "triggers": [
+    "call Secrets Manager from a Lambda in a VPC",
+    "send to SQS from a private subnet",
+    "Lambda times out calling an AWS service",
+    "do I need a NAT gateway"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html; https://docs.aws.amazon.com/secretsmanager/latest/userguide/vpc-endpoint-overview.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_lambda_eni_lifecycle",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "VPC network interfaces take minutes to appear, 20 to go, and are reclaimed after 14 idle days",
+   "body": "A new VPC function stays Pending until its interface is ready. Leaving a VPC takes up to 20 minutes, during which its subnets and security groups cannot be deleted. After 14 days without a call the function goes Inactive and the NEXT CALL FAILS while the interface is rebuilt, which matters for a demo that is rarely used.",
+   "symptom": "the first request to a rarely used VPC function fails, or a destroy waits for many minutes on a subnet or security group",
+   "fix": "call the function before a demo and retry; do not cancel a slow destroy",
+   "aliases": [
+    "function state Inactive",
+    "function is Pending",
+    "hyperplane ENI"
+   ],
+   "triggers": [
+    "demo an app that has been idle for weeks",
+    "first request fails after a long idle period",
+    "terraform destroy is slow for a VPC Lambda"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html, Understanding Hyperplane Elastic Network Interfaces (read 2026-12-26)"
+  },
+  {
+   "key": "aws_lambda_reuse_clients",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "Create SDK clients and connection pools once per environment, and expect idle connections to be dead",
+   "body": "Initialize outside the handler so later calls reuse them. Lambda drops idle connections, so the first use after a pause can fail. Never keep one caller's data in static state: the next caller gets the same environment.",
+   "symptom": "every request opens a new client or connection, or an occasional request fails on a stale connection",
+   "fix": "use singletons for clients and pools; retry once on a broken connection; keep user data out of statics",
+   "aliases": [
+    "stale connection",
+    "cold start connection"
+   ],
+   "triggers": [
+    "connect to Postgres from Lambda",
+    "slow Lambda requests",
+    "register AWS SDK clients in dependency injection"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/best-practices.html, Function code (read 2026-12-26)"
+  },
+  {
+   "key": "aws_lambda_db_connections",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "Lambda scales past what a small database accepts: cap concurrency or add RDS Proxy",
+   "body": "Each concurrent request can hold its own environment and its own pool, so a pool of 100 per environment multiplies. AWS recommends RDS Proxy for functions that open many short connections. For a small app, reserved concurrency and a small pool cost nothing.",
+   "symptom": "Postgres reports too many clients under a burst of traffic",
+   "fix": "keep the pool per environment very small and set reserved concurrency below max_connections; add RDS Proxy when that is not enough",
+   "aliases": [
+    "too many clients already",
+    "remaining connection slots are reserved"
+   ],
+   "triggers": [
+    "connect Lambda to RDS PostgreSQL",
+    "FATAL: sorry, too many clients already",
+    "set the Npgsql pool size",
+    "load test the API"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/services-rds.html; https://docs.aws.amazon.com/lambda/latest/dg/best-practices.html, Function scalability (read 2026-12-26)"
+  },
+  {
+   "key": "aws_rds_tls_verify",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "Connect to RDS with full certificate verification, not only encryption",
+   "body": "RDS PostgreSQL 15 and later refuse unencrypted connections by default (rds.force_ssl = 1). sslmode=require encrypts without checking who answered; verify-full checks the certificate and host name and needs the RDS CA bundle in the package.",
+   "symptom": "a connection string with SSL Mode=Require or Trust Server Certificate=true",
+   "fix": "ship the RDS CA bundle and use verify-full (SSL Mode=VerifyFull in Npgsql)",
+   "aliases": [
+    "no pg_hba.conf entry no encryption",
+    "SSL Mode"
+   ],
+   "triggers": [
+    "build the RDS connection string",
+    "no pg_hba.conf entry for host, no encryption",
+    "connect Npgsql to RDS"
+   ],
+   "found_by": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_rds_first_create",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,terraform",
+   "title": "The first RDS instance in an account needs permissions beyond rds:*",
+   "body": "RDS creates the service-linked role AWSServiceRoleForRDS on first use, which needs iam:CreateServiceLinkedRole. A managed master password also needs kms:DescribeKey, secretsmanager:CreateSecret and secretsmanager:TagResource for the caller.",
+   "symptom": "CreateDBInstance is refused in a new account although the role allows rds:CreateDBInstance",
+   "fix": "add those actions; limit CreateServiceLinkedRole with iam:AWSServiceName = rds.amazonaws.com",
+   "aliases": [
+    "service linked role",
+    "Unable to create the resource"
+   ],
+   "triggers": [
+    "give CI permission to create RDS",
+    "CreateDBInstance AccessDenied in a new account",
+    "write the apply role for a database"
+   ],
+   "found_by": "https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html; https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.IAM.ServiceLinkedRoles.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_throttle_is_not_a_budget",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "API Gateway throttling is best effort: it is a target, not a cost ceiling",
+   "body": "AWS says limits can be overrun and should not be read as guaranteed request ceilings. They reduce the damage from a flood. A budget alarm is what tells you about spend, and reserved concurrency is what bounds the function.",
+   "symptom": "a throttle setting is described as capping the bill",
+   "fix": "keep the throttle, set reserved concurrency on the function, and create an AWS Budgets alarm",
+   "aliases": [
+    "rate limit cost",
+    "denial of wallet"
+   ],
+   "triggers": [
+    "protect a public API from a surprise bill",
+    "set API Gateway throttling",
+    "limit what a stranger can cost me"
+   ],
+   "found_by": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_managed_metrics_first",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "Alarm on the metrics AWS already publishes before writing custom ones",
+   "body": "Lambda and API Gateway publish errors, duration, throttles and 5xx counts. For a custom metric, write it to the log in Embedded Metric Format: a synchronous CloudWatch call adds latency to each request.",
+   "symptom": "a metric filter or PutMetricData call that repeats a built-in metric",
+   "fix": "alarm on the built-in metric; use EMF for business metrics",
+   "aliases": [
+    "cloudwatch alarm",
+    "PutMetricData"
+   ],
+   "triggers": [
+    "add monitoring to the API",
+    "alarm when the API returns errors",
+    "publish a custom metric from Lambda"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/best-practices.html, Metrics and alarms (read 2026-12-26)"
+  },
+  {
+   "key": "aws_tune_memory",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "Lambda memory also sets CPU: measure before calling a function slow or raising its timeout",
+   "body": "More memory brings more CPU in proportion, so a larger size can finish sooner and cost about the same. Lambda Power Tuning compares sizes for you.",
+   "symptom": "a slow cold start on a small memory size is answered with a longer timeout",
+   "fix": "measure several memory sizes, then set the timeout from the load test",
+   "aliases": [
+    "cold start slow",
+    "power tuning"
+   ],
+   "triggers": [
+    "reduce Lambda cold starts",
+    "choose Lambda memory size",
+    ".NET Lambda is slow to start"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/best-practices.html, Function configuration (read 2026-12-26)"
+  },
+  {
+   "key": "aws_snapstart_dotnet",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet",
+   "title": "SnapStart for .NET is not free, and restores stale connections and repeated \"unique\" values",
+   "body": "Unlike Java, .NET pays for the cached snapshot of each published version, with a three-hour minimum, and for each restore. Anything generated during initialization, such as an ID, a random seed or a secret, is shared by every restored environment, and open connections may be dead.",
+   "symptom": "SnapStart is switched on for .NET as a free cold-start fix",
+   "fix": "measure first; delete old versions; create unique values and connections after restore",
+   "aliases": [
+    "snapstart",
+    "cold start"
+   ],
+   "triggers": [
+    "reduce .NET Lambda cold starts",
+    "enable SnapStart"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_s3_no_acls",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "Keep S3 private with Block Public Access and policies; leave ACLs disabled",
+   "body": "New buckets have ACLs disabled and the owner owns every object. Access is then decided in one place, the policies. Give browsers a short-lived presigned URL for one object.",
+   "symptom": "an aws_s3_bucket_acl resource, or a bucket opened to the public so that a browser can upload",
+   "fix": "leave ownership at bucket owner enforced; use presigned URLs",
+   "aliases": [
+    "AccessControlListNotSupported",
+    "bucket acl",
+    "image uploads",
+    "presigned URL"
+   ],
+   "triggers": [
+    "add product image uploads",
+    "create an S3 bucket for images",
+    "let users upload files to S3",
+    "AccessControlListNotSupported: The bucket does not allow ACLs"
+   ],
+   "found_by": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/security-best-practices.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_idempotent_consumers",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,messaging",
+   "title": "Every event-driven function must be safe to run twice with the same event",
+   "body": "Event source mappings and SQS standard queues deliver at least once. Record the processed message ID in the same transaction as the effect, or use the Powertools for AWS Lambda idempotency utility.",
+   "symptom": "a customer is charged or emailed twice for one order",
+   "fix": "store the message ID under a unique constraint, in the same transaction as the work",
+   "aliases": [
+    "duplicate message",
+    "processed twice",
+    "charged twice"
+   ],
+   "triggers": [
+    "write an SQS consumer",
+    "process a payment from a queue",
+    "the worker handled the same order twice"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/best-practices.html; https://docs.aws.amazon.com/wellarchitected/latest/serverless-applications-lens/general-design-principles.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_sqs_timeouts",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,messaging,terraform",
+   "title": "Queue visibility timeout at least 6x the function timeout, and maxReceiveCount at least 5",
+   "body": "Lambda checks that the visibility timeout covers the function timeout when the mapping is created or updated, but not when the function timeout changes. Raise it later and messages reappear while they are still being processed. A low receive count sends healthy messages to the dead-letter queue when the function is only throttled.",
+   "symptom": "messages are processed twice, or reach the dead-letter queue without a real failure",
+   "fix": "derive visibility_timeout_seconds from the function timeout in Terraform; set maxReceiveCount to 5 or more",
+   "aliases": [
+    "visibility timeout",
+    "dead letter queue",
+    "redrive policy"
+   ],
+   "triggers": [
+    "add an SQS queue with a Lambda worker",
+    "configure a dead-letter queue",
+    "increase the Lambda timeout",
+    "messages end up in the DLQ"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_sqs_partial_batch",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,messaging",
+   "title": "Without ReportBatchItemFailures, one bad SQS message makes the whole batch run again",
+   "body": "By default an error returns every message in the batch to the queue, including the ones that succeeded. With the setting on, the function returns only the failed IDs. Lambda does not back off when a response is returned, only when the function throws.",
+   "symptom": "successful messages are processed again whenever one in the batch fails",
+   "fix": "set function_response_types = [\"ReportBatchItemFailures\"] and return the failed message IDs",
+   "aliases": [
+    "batchItemFailures",
+    "poison message"
+   ],
+   "triggers": [
+    "write an SQS batch handler",
+    "one bad message blocks the queue",
+    "aws_lambda_event_source_mapping for SQS"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-errorhandling.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_outbox",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,messaging",
+   "title": "Save the event in the same transaction as the data, then send it: a commit followed by a send loses events",
+   "body": "Writing to the database and to SQS are two systems and cannot commit together. A crash between them loses the event; sending first announces something that may roll back. Put the event in an outbox table in the same transaction and have a separate step send committed rows. It can send twice, so consumers must be idempotent.",
+   "symptom": "an order exists but no payment or email followed, or a payment ran for an order that rolled back",
+   "fix": "write an outbox row in the transaction; relay it to SQS separately, with a scheduled sweep for missed rows",
+   "aliases": [
+    "dual write",
+    "lost event",
+    "outbox"
+   ],
+   "triggers": [
+    "publish an event after saving an order",
+    "send to SQS after SaveChanges",
+    "order was saved but the email never went out"
+   ],
+   "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html (read 2026-12-26)"
+  },
+  {
+   "key": "aws_no_function_chains",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "Do not chain functions with synchronous invokes; use a queue or a state machine",
+   "body": "A function waiting on another is billed for both, shares its timeouts and hides the workflow in code. AWS advises state machines for orchestration and events for reactions. Two steps in one codebase are often just a method call.",
+   "symptom": "a function calls lambda:InvokeFunction and waits for the reply",
+   "fix": "call a method in-process, send a message, or use Step Functions for a multi-step workflow",
+   "aliases": [
+    "lambda calls lambda",
+    "step functions"
+   ],
+   "triggers": [
+    "call one Lambda from another",
+    "build a multi-step order workflow",
+    "split the app into several functions"
+   ],
+   "found_by": "https://docs.aws.amazon.com/wellarchitected/latest/serverless-applications-lens/general-design-principles.html (read 2026-12-26)"
+  }
+ ],
+ "edges": []
+}

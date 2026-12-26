@@ -1,0 +1,52 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using NextAurora.Catalog.Data;
+using NextAurora.Catalog.Features;
+
+namespace NextAurora.Catalog;
+
+/// <summary>
+/// The module's front door, and its only public type. Everything else is internal, so the
+/// compiler stops another module from using Catalog's tables or classes directly.
+/// </summary>
+public static class CatalogModule
+{
+    public static IServiceCollection AddCatalogModule(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddDbContext<CatalogDbContext>(options => CatalogDbContext.Configure(
+            options, configuration.GetConnectionString("nextaurora")));
+
+        services.AddScoped<GetProductsHandler>();
+        services.AddScoped<GetProductByIdHandler>();
+        services.AddScoped<SearchProductsHandler>();
+        return services;
+    }
+
+    public static IEndpointRouteBuilder MapCatalogModule(this IEndpointRouteBuilder app)
+    {
+        var products = app.MapGroup("/api/v1/products");
+
+        products.MapGet("/", async (GetProductsHandler handler, CancellationToken ct, int page = 1, int pageSize = Paging.DefaultSize) =>
+            Results.Ok(await handler.HandleAsync(new Paging(page, pageSize), ct)));
+
+        products.MapGet("/{id:guid}", async (Guid id, GetProductByIdHandler handler, CancellationToken ct) =>
+            await handler.HandleAsync(id, ct) is { } product ? Results.Ok(product) : Results.NotFound());
+
+        products.MapGet("/search", async (string query, SearchProductsHandler handler, CancellationToken ct, int page = 1, int pageSize = Paging.DefaultSize) =>
+            query.Length > SearchProductsHandler.MaxQueryLength
+                ? Results.Problem($"Search is limited to {SearchProductsHandler.MaxQueryLength} characters.", statusCode: StatusCodes.Status400BadRequest)
+                : Results.Ok(await handler.HandleAsync(query, new Paging(page, pageSize), ct)));
+
+        return app;
+    }
+
+    public static async Task MigrateCatalogAsync(this IServiceProvider services, CancellationToken ct = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database.MigrateAsync(ct);
+    }
+}
