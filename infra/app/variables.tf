@@ -1,7 +1,7 @@
 variable "region" {
   description = "AWS region for everything in this folder."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "database_enabled" {
@@ -11,9 +11,9 @@ variable "database_enabled" {
 }
 
 variable "api_max_concurrency" {
-  description = "The most copies of the API that may run at once while the database is on. AWS refuses it unless 100 of the account's limit stay unreserved, so use null in an account with a limit below 120."
+  description = "The most copies of the API that may run at once while the database is on, or null for no limit of its own. AWS refuses a limit unless 100 of the account's own limit stay unreserved. Set it to 20 once the account allows 120 or more."
   type        = number
-  default     = 20
+  default     = null
 }
 
 variable "alarm_email" {

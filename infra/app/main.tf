@@ -34,6 +34,7 @@ module "api_function" {
   vpc             = local.database_access.vpc
 
   # Each copy keeps up to two database connections, and the small instance accepts roughly 100.
+  # A new account is limited to about 10 copies in all, so this matters once AWS raises that.
   max_concurrency = var.database_enabled ? var.api_max_concurrency : null
 }
 

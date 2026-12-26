@@ -24,13 +24,11 @@ data "aws_availability_zones" "available" {
   #checkov:skip=CKV_AWS_394:Only the first two names are used. A new zone sorts after them.
   state = "available"
 
-  # Only zones that are on by default, not Local Zones. use1-az3 is the oldest zone in
-  # us-east-1 and lacks some newer hardware, so it is skipped as a precaution.
+  # Only zones that are on by default, not Local Zones.
   filter {
     name   = "opt-in-status"
     values = ["opt-in-not-required"]
   }
-  exclude_zone_ids = ["use1-az3"]
 }
 
 # RDS insists on subnets in two zones, even for a single-zone database.

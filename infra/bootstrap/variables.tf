@@ -1,7 +1,7 @@
 variable "region" {
   description = "AWS region for everything in this folder."
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "state_bucket_name" {

@@ -102,13 +102,13 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    ```bash
    terraform init -migrate-state \
      -backend-config="bucket=$BUCKET" \
-     -backend-config="region=us-east-1"
+     -backend-config="region=us-east-2"
    ```
 
 6. Tell GitHub where to deploy, using the values from `terraform output`.
 
    ```bash
-   gh variable set AWS_REGION --body us-east-1
+   gh variable set AWS_REGION --body us-east-2
    gh variable set TF_STATE_BUCKET --body <state_bucket>
    gh variable set AWS_PLAN_ROLE_ARN --body <ci_role_arns.plan>
    gh variable set AWS_APPLY_ROLE_ARN --body <ci_role_arns.apply>
@@ -144,18 +144,18 @@ The network, database, and Secrets Manager endpoint cost about $29 a month, so t
 
    ```bash
    aws rds describe-orderable-db-instance-options --engine postgres \
-     --db-instance-class db.t4g.micro --region us-east-1 \
+     --db-instance-class db.t4g.micro --region us-east-2 \
      --query "OrderableDBInstanceOptions[?starts_with(EngineVersion, '18')].EngineVersion"
    ```
 
 4. Check how many functions your account may run at once.
 
    ```bash
-   aws lambda get-account-settings --region us-east-1 \
+   aws lambda get-account-settings --region us-east-2 \
      --query AccountLimit.ConcurrentExecutions
    ```
 
-   The API is limited to 20 copies so that it cannot use up the database's connections. AWS refuses that limit unless 100 stay free for other functions, and new accounts often start lower. If the number is below 120, set the default of `api_max_concurrency` to `null` in `infra/app/variables.tf`. Set it back to 20 once AWS raises the number.
+   New accounts start low, often at 10, and that already keeps the API from using up the database's connections. Once the number is 120 or more, it no longer does: set the default of `api_max_concurrency` to 20 in `infra/app/variables.tf`. AWS refuses that setting any earlier, because it keeps 100 free for other functions.
 5. Set the default of `database_enabled` to `true` in `infra/app/variables.tf` and merge it. The deployment creates the database, then invokes `nextaurora-migrate` to add the tables and sample products.
 
 Setting it back to `false` deletes the database and its data. Allow 20 minutes or more, because AWS is slow to release a function's network interfaces.
@@ -175,7 +175,7 @@ Edit lessons in the files under `okl/` and run it again, rather than changing th
 ```bash
 dotnet publish src/NextAurora.Api -c Release -o artifacts/api
 cd infra/app
-terraform init -backend-config="bucket=<state_bucket>" -backend-config="region=us-east-1"
+terraform init -backend-config="bucket=<state_bucket>" -backend-config="region=us-east-2"
 terraform destroy
 ```
 
