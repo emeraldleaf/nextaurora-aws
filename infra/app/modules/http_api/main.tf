@@ -1,3 +1,12 @@
+# The public address, and the rules for what gets through it.
+#
+#   route (GET /health) -> integration (how to call the function) -> permission (may it be called?)
+#
+# A request that matches no route gets a 404 from API Gateway, and the function never starts.
+#
+# AWS has two products here. This is the newer "HTTP API", which costs less and does everything this
+# app needs. The older "REST API" adds caching, usage plans and request validation.
+
 resource "aws_apigatewayv2_api" "this" {
   name          = var.name
   protocol_type = "HTTP"
@@ -11,6 +20,8 @@ resource "aws_cloudwatch_log_group" "access" {
   retention_in_days = 14
 }
 
+# A stage is a published version of the API. The one named $default answers at the root of the
+# address, with no /prod or /dev in front, and auto_deploy publishes every change to the routes.
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.this.id
   name        = "$default"
@@ -42,6 +53,9 @@ resource "aws_apigatewayv2_stage" "default" {
   }
 }
 
+# How a route calls the function. AWS_PROXY hands over the whole request and returns the function's
+# answer as it is, so routing details and status codes stay in the .NET code. Format 2.0 is the one
+# Program.cs asks for with LambdaEventSource.HttpApi. The two must match.
 resource "aws_apigatewayv2_integration" "this" {
   for_each = var.routes
 
@@ -51,6 +65,7 @@ resource "aws_apigatewayv2_integration" "this" {
   payload_format_version = "2.0"
 }
 
+# Which requests are let in. Anything not listed here cannot reach the code at all.
 resource "aws_apigatewayv2_route" "this" {
   #checkov:skip=CKV_AWS_309:A public, read-only catalog. Orders will need sign-in.
   for_each = var.routes

@@ -1,3 +1,15 @@
+# A private network for the database, with no way in or out to the internet.
+#
+#   function (lambda group) --5432--> database (database group)
+#                           --443---> Secrets Manager endpoint (endpoint group)
+#
+# Security groups are the firewall. Every rule names another GROUP and not an address range, so a
+# rule stays right when addresses change, and being inside the network is not enough to get through.
+# Replies are always allowed back, so each connection needs only one rule out and one rule in.
+#
+# The usual design adds a NAT gateway, so that private resources can reach the internet. Nothing
+# here needs that, and it would cost more than the database.
+
 locals {
   cidr_block = "10.0.0.0/16"
 }
@@ -31,6 +43,8 @@ data "aws_availability_zones" "available" {
   }
 }
 
+# A zone is a separate group of data centers. cidrsubnet cuts the network into numbered slices:
+# the first subnet gets 10.0.0.0/24 and the second 10.0.1.0/24.
 # RDS insists on subnets in two zones, even for a single-zone database.
 resource "aws_subnet" "private" {
   count = 2
@@ -47,6 +61,8 @@ resource "aws_subnet" "private" {
   }
 }
 
+# The three groups. Two groups in one network cannot share a name, and Terraform sometimes creates a
+# replacement before it deletes the old group. name_prefix adds a unique ending, so both can exist.
 resource "aws_security_group" "lambda" {
   #checkov:skip=CKV2_AWS_5:Attached in another module, which Checkov does not follow.
   name_prefix = "${var.name}-lambda-"
@@ -88,6 +104,7 @@ locals {
   }
 }
 
+# Out of the functions...
 resource "aws_vpc_security_group_egress_rule" "lambda" {
   for_each = local.hops
 
@@ -99,6 +116,7 @@ resource "aws_vpc_security_group_egress_rule" "lambda" {
   referenced_security_group_id = each.value.security_group_id
 }
 
+# ...and into the target. A connection needs both.
 resource "aws_vpc_security_group_ingress_rule" "from_lambda" {
   for_each = local.hops
 
@@ -113,6 +131,7 @@ resource "aws_vpc_security_group_ingress_rule" "from_lambda" {
 data "aws_region" "current" {}
 
 # With no route to the internet, this is how a function reads the database password.
+# Private DNS makes the normal Secrets Manager address lead here, so the code needs no special setting.
 # Billed by the hour in each subnet, whether or not anything uses it.
 resource "aws_vpc_endpoint" "secrets_manager" {
   vpc_id              = aws_vpc.this.id

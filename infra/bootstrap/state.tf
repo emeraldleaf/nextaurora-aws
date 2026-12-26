@@ -1,3 +1,9 @@
+# The bucket that holds Terraform's state: its record of everything it created.
+#
+# The state is worth protecting twice over. Losing it means Terraform no longer knows what it owns.
+# Leaking it means showing every setting, including values that Terraform hides from its output.
+# So the bucket keeps old versions, encrypts, refuses public access, and refuses to be deleted.
+
 resource "aws_s3_bucket" "state" {
   #checkov:skip=CKV_AWS_18:Two CI roles and the owner are the only users.
   #checkov:skip=CKV_AWS_144:Versioning covers mistakes. A lost region would take the application too.
@@ -6,6 +12,7 @@ resource "aws_s3_bucket" "state" {
   #checkov:skip=CKV2_AWS_62:Nothing needs to react when the state changes.
   bucket = var.state_bucket_name
 
+  # Terraform stops with an error at any plan that would delete the bucket.
   lifecycle {
     prevent_destroy = true
   }
@@ -20,6 +27,7 @@ resource "aws_s3_bucket_versioning" "state" {
   }
 }
 
+# Encrypted on disk with a key that S3 manages, at no extra cost.
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   bucket = aws_s3_bucket.state.id
 
@@ -30,6 +38,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   }
 }
 
+# A safety net above every other setting: even a policy that makes the bucket public has no effect.
 resource "aws_s3_bucket_public_access_block" "state" {
   bucket = aws_s3_bucket.state.id
 
@@ -39,6 +48,7 @@ resource "aws_s3_bucket_public_access_block" "state" {
   restrict_public_buckets = true
 }
 
+# Refuses any request that does not use HTTPS. A deny beats every allow, so this holds for everyone.
 data "aws_iam_policy_document" "state" {
   statement {
     sid       = "DenyUnencryptedConnections"

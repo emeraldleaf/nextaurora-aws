@@ -1,3 +1,21 @@
+# The whole application: what runs, what it may touch, and how a request reaches it.
+#
+#   browser -> API Gateway -> Lambda function -> PostgreSQL
+#              (http_api)     (api_function)     (database, inside the private network)
+#
+# This file only connects the modules to each other. Each folder in ./modules explains its own part.
+# GitHub Actions applies this folder on every push to main. The roles it uses to do that come from
+# ../bootstrap, which is applied by hand, so a deployment cannot give itself more access.
+#
+# For anyone new to Terraform:
+#   - "resource" is something to create and keep matching this code. "data" only looks something up.
+#   - The order of the blocks does not matter. When one block mentions another, such as
+#     module.database[0].host, Terraform creates the mentioned one first.
+#   - "count = condition ? 1 : 0" is an on/off switch. It turns the module into a list of one or
+#     none, which is why the code says module.database[0].
+#   - "for_each" makes one copy per entry of a map, and names each copy by its key.
+#   - An ARN is the full, unique name of something in AWS. Policies use ARNs to say what they cover.
+
 locals {
   publish_dir = "${path.root}/../../artifacts/api"
 
@@ -17,6 +35,7 @@ locals {
   # infra/bootstrap creates it, where CI cannot change it.
   function_boundary_arn = "arn:aws:iam::${var.account_id}:policy/nextaurora-fn-boundary"
 
+  # The routes that exist. Product routes need the database, so they come and go with it.
   api_routes = concat(["GET /health"], var.database_enabled ? [
     "GET /api/v1/products",
     "GET /api/v1/products/{id}",
@@ -25,6 +44,8 @@ locals {
 }
 
 # The whole API is one function. API Gateway decides which routes reach it.
+# One function for each endpoint is the other common choice. Here it would mean more to deploy and
+# more cold starts, for code that all belongs to one app and one database.
 module "api_function" {
   source = "./modules/lambda_function"
 
@@ -62,6 +83,8 @@ module "migrate_function" {
   timeout_seconds = 120
 }
 
+# The private network. It exists only for the database: without one, the function runs outside any
+# network of ours, which is simpler and costs nothing.
 module "network" {
   source = "./modules/network"
   count  = var.database_enabled ? 1 : 0
@@ -69,6 +92,7 @@ module "network" {
   name = "nextaurora"
 }
 
+# PostgreSQL. It accepts connections from the functions' security group and from nowhere else.
 module "database" {
   source = "./modules/database"
   count  = var.database_enabled ? 1 : 0
@@ -78,6 +102,7 @@ module "database" {
   security_group_ids = [module.network[0].database_security_group_id]
 }
 
+# The public front door. Every route goes to the same function, so the map repeats it per route.
 module "http_api" {
   source = "./modules/http_api"
 
@@ -91,6 +116,7 @@ module "http_api" {
   }
 }
 
+# Emails the owner when the API fails. Off until an address is given.
 module "alarm" {
   source = "./modules/alarm"
   # Only whether an address was given is made public here, not the address.

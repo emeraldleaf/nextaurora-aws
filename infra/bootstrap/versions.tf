@@ -1,3 +1,6 @@
+# What has to exist before CI can deploy anything: the state bucket, GitHub's sign-in, and its roles.
+# Applied by hand, and rarely. ../app holds the application itself.
+
 terraform {
   required_version = ">= 1.11"
 

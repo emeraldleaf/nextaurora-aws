@@ -1,3 +1,7 @@
+# One small PostgreSQL instance. The choices suit a demo: the cheapest size, one zone, one day of
+# backups. What is NOT relaxed is safety: it is private and encrypted, and nobody handles its password.
+#
+# The subnet group tells RDS where in the network it may place the instance.
 resource "aws_db_subnet_group" "this" {
   name       = var.name
   subnet_ids = var.subnet_ids
@@ -34,9 +38,13 @@ resource "aws_db_instance" "this" {
 
   auto_minor_version_upgrade = true
 
+  # Days of automatic backups. 0 would switch off restoring to a point in time.
   backup_retention_period = 1
   copy_tags_to_snapshot   = true
-  apply_immediately       = true
+
+  # Without this, a change waits for the weekly maintenance window, and a deployment that says it
+  # succeeded has not changed anything yet. The price is a possible short interruption.
+  apply_immediately = true
 
   # Demo data that the migrations put back, so deleting the database keeps nothing. Before it
   # holds anything real, turn on deletion_protection and take a final snapshot.
