@@ -201,6 +201,8 @@ jobs:
         run: |
           set -euo pipefail
           bucket="s3://$(terraform -chdir="$GITHUB_WORKSPACE/infra/app" output -raw store_bucket)"
+          # Where to sign in. Only Terraform knows it, so it cannot be part of the build.
+          terraform -chdir="$GITHUB_WORKSPACE/infra/app" output -raw store_config > config.json
           aws s3 cp assets "$bucket/assets" --recursive --cache-control "public, max-age=31536000, immutable"
           aws s3 cp . "$bucket" --recursive --exclude "assets/*" --exclude index.html --cache-control no-cache
           aws s3 cp index.html "$bucket/index.html" --cache-control no-cache
@@ -223,8 +225,36 @@ jobs:
           cd ../../artifacts/store
           matches / index.html
           matches /no-such-page index.html
+          matches /config.json config.json
           for file in assets/*; do matches "/$file" "$file"; done
           if [ -n "$(terraform -chdir="$GITHUB_WORKSPACE/infra/app" output -raw migrate_function)" ]; then
             get "/api/v1/products?pageSize=1"
             jq --exit-status 'length == 1' "$answer"
+            # Without a token, API Gateway must refuse this before it reaches the code.
+            status=$(curl --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors \
+              --output "$answer" --write-out '%{http_code}' "$url/api/v1/orders")
+            echo "Orders without a token: $status"
+            [ "$status" = 401 ]
           fi
+      # Cognito shows this page only when the store's address and settings are the ones it expects.
+      # Otherwise it sends the visitor to an error page.
+      - name: Open the sign-in page
+        run: |
+          set -euo pipefail
+          config=$(terraform output -raw store_config)
+          for _ in 1 2 3 4 5 6; do
+            page=$(curl --silent --show-error --max-time 30 --get --location --cookie "" --output /dev/null \
+              --write-out '%{http_code} %{url_effective}' \
+              --data-urlencode "client_id=$(jq --raw-output .clientId <<< "$config")" \
+              --data-urlencode "redirect_uri=$(terraform output -raw store_url)/" \
+              --data-urlencode "scope=openid email" \
+              --data-urlencode "response_type=code" \
+              "$(jq --raw-output .loginUrl <<< "$config")/login" || true)
+            # The address without its settings.
+            page=${page%%\?*}
+            echo "Sign-in page: $page"
+            if [[ $page == "200 "*/login ]]; then exit 0; fi
+            # A new sign-in address can take a minute to work.
+            sleep 15
+          done
+          exit 1

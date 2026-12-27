@@ -1,0 +1,95 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using NextAurora.Catalog;
+using NextAurora.Orders.Data;
+using NextAurora.Orders.Domain;
+using Npgsql;
+
+namespace NextAurora.Orders.Features;
+
+/// <summary>Only what the customer decides. Names and prices come from the catalog, never from the request.</summary>
+internal sealed record PlaceOrderRequest(IReadOnlyList<PlaceOrderLine?>? Lines)
+{
+    public const int MaxLines = 20;
+    public const int MaxQuantity = 100;
+
+    /// <summary>Says why the order cannot be placed as it was sent, or returns null if it can.</summary>
+    public string? FindProblem() => Lines switch
+    {
+        null or { Count: 0 } => "An order needs at least one product.",
+        { Count: > MaxLines } => $"An order is limited to {MaxLines} products.",
+        _ when Lines.Any(l => l is null or { Quantity: < 1 or > MaxQuantity }) => $"Order between 1 and {MaxQuantity} of each product.",
+        _ when Lines.DistinctBy(l => l!.ProductId).Count() != Lines.Count => "List each product once.",
+        _ => null,
+    };
+}
+
+internal sealed record PlaceOrderLine(Guid ProductId, int Quantity);
+
+/// <summary>The order, or why it conflicts with the store as it is now.</summary>
+internal sealed record PlaceOrderResult(OrderDto? Order, string? Conflict = null);
+
+internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock stock)
+{
+    /// <summary>
+    /// Takes the stock and saves the order in one transaction, so there is never one without the other.
+    /// </summary>
+    public Task<PlaceOrderResult> HandleAsync(Guid id, string customerId, PlaceOrderRequest request, CancellationToken ct)
+    {
+        var quantities = request.Lines!.ToDictionary(l => l!.ProductId, l => l!.Quantity);
+
+        // When a connection dies, everything in here runs again from the start, in a new transaction.
+        return context.Database.CreateExecutionStrategy().ExecuteAsync(
+            token => PlaceAsync(id, customerId, quantities, token), ct);
+    }
+
+    private async Task<PlaceOrderResult> PlaceAsync(Guid id, string customerId, Dictionary<Guid, int> quantities, CancellationToken ct)
+    {
+        context.ChangeTracker.Clear();
+
+        // Leaving this method without a commit undoes everything, including the stock.
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+        var products = await stock.ReserveAsync(quantities, transaction.GetDbTransaction(), ct);
+
+        // Look for an earlier copy of this order only now. If both arrive together, the second waits for
+        // the first one's products above, and by now the first is saved.
+        if (await context.Orders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, ct) is { } earlier)
+        {
+            return IsSame(earlier, customerId, quantities) ? new(OrderDto.From(earlier)) : IdIsTaken;
+        }
+
+        if (products is null)
+        {
+            return new(null, "A product in this order is no longer available in that quantity.");
+        }
+
+        if (products.Select(p => p.Currency).Distinct(StringComparer.Ordinal).Count() > 1)
+        {
+            return new(null, "An order can only hold products with prices in the same currency.");
+        }
+
+        var order = Order.Place(id, customerId, products[0].Currency,
+            [.. products.Select(p => new OrderLine(p.Id, p.Name, p.Quantity, p.Price))]);
+        context.Add(order);
+
+        try
+        {
+            await context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Two orders with one ID at the same moment, for different products.
+            return IdIsTaken;
+        }
+
+        await transaction.CommitAsync(ct);
+        return new(OrderDto.From(order));
+    }
+
+    private static PlaceOrderResult IdIsTaken => new(null, "Another order already has this ID.");
+
+    private static bool IsSame(Order order, string customerId, Dictionary<Guid, int> quantities) =>
+        string.Equals(order.CustomerId, customerId, StringComparison.Ordinal)
+        && order.Lines.Count == quantities.Count
+        && order.Lines.All(l => quantities.TryGetValue(l.ProductId, out var quantity) && quantity == l.Quantity);
+}

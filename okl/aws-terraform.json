@@ -910,6 +910,243 @@
     "split the app into several functions"
    ],
    "found_by": "https://docs.aws.amazon.com/wellarchitected/latest/serverless-applications-lens/general-design-principles.html (read 2026-12-26)"
+  },
+  {
+   "key": "tf_find_permissions_in_provider_source",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws,security",
+   "title": "Work out a CI role's permissions from the provider's source and AWS's service reference, not from the resource's name",
+   "body": "One Terraform resource calls several AWS actions, and some are not obvious: aws_cognito_user_pool also calls GetUserPoolMfaConfig and SetUserPoolMfaConfig. The provider's source at the pinned version shows each call (github.com/hashicorp/terraform-provider-aws, internal/service/<service>/<resource>.go, search for conn.). The JSON at servicereference.us-east-1.amazonaws.com/v1/<service>/<service>.json shows which of them accept a resource ARN. An empty resource list means the action only works with Resource \"*\".",
+   "symptom": "a first deployment stops on AccessDenied for an action nobody listed, or a policy uses * where an ARN would work",
+   "fix": "list the conn. calls of each resource at the pinned provider version, then look each one up in the service reference JSON",
+   "aliases": [
+    "least privilege for terraform",
+    "which IAM actions does this resource need",
+    "service authorization reference"
+   ],
+   "triggers": [
+    "add permissions for a new AWS service to a Terraform role",
+    "AccessDenied during terraform apply",
+    "write a least-privilege policy for terraform plan"
+   ],
+   "found_by": "terraform-provider-aws v6.75.0 source and the AWS service reference for cognito-idp (read 2026-12-26)"
+  },
+  {
+   "key": "cognito_terraform_permissions",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws,security",
+   "title": "Cognito in Terraform: CreateUserPool and DescribeUserPoolDomain need Resource *, everything else can be limited to userpool ARNs",
+   "body": "Pool, client, domain and managed login branding are all authorized on arn:aws:cognito-idp:<region>:<account>:userpool/<id>. The ID is random, so CI can only name userpool/*. CreateUserPool and DescribeUserPoolDomain accept no resource at all. A plan reads with DescribeUserPool, GetUserPoolMfaConfig, DescribeUserPoolClient, DescribeUserPoolDomain, DescribeManagedLoginBranding and DescribeManagedLoginBrandingByClient. An apply also needs SetUserPoolMfaConfig when MFA is on.",
+   "symptom": "terraform apply on aws_cognito_user_pool fails on SetUserPoolMfaConfig, or a plan fails on DescribeUserPoolDomain although userpool/* is allowed",
+   "fix": "allow CreateUserPool and DescribeUserPoolDomain on *, and the other cognito-idp actions on userpool/*",
+   "aliases": [
+    "cognito IAM policy",
+    "aws_cognito_user_pool AccessDenied"
+   ],
+   "triggers": [
+    "create a Cognito user pool with Terraform from CI",
+    "write the permissions for sign-in"
+   ],
+   "found_by": "AWS service reference for cognito-idp and terraform-provider-aws v6.75.0, internal/service/cognitoidp (read 2026-12-26)"
+  },
+  {
+   "key": "cognito_require_a_scope",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "An HTTP API JWT authorizer also accepts Cognito ID tokens unless the route asks for a scope",
+   "body": "API Gateway checks client_id only when the token has no aud. A Cognito ID token has aud, and an access token has client_id, so both pass with the client ID as audience. An ID token says who somebody is and carries their email; it is not meant for calling an API. ID tokens have no scope claim. A route with authorization_scopes needs a token with at least one of them, so asking for openid lets only access tokens from the hosted sign-in through.",
+   "symptom": "an API route behind a JWT authorizer answers 200 to an ID token",
+   "fix": "set authorization_scopes = [\"openid\"], or a scope of your own, on every route that uses the authorizer",
+   "aliases": [
+    "id token vs access token",
+    "authorizationScopes",
+    "JWT authorizer audience"
+   ],
+   "triggers": [
+    "protect an API Gateway HTTP API with Cognito",
+    "add a JWT authorizer",
+    "which Cognito token to send to the API"
+   ],
+   "found_by": "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html (read 2026-12-26)"
+  },
+  {
+   "key": "cognito_required_mfa_has_hosted_setup",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "Cognito's hosted pages set up an authenticator app only when MFA is required, not when it is optional",
+   "body": "With mfa_configuration ON, managed login shows each new user a QR code and checks the first code. With OPTIONAL it does not offer that, so the app has to build its own setup page. Somebody who loses the phone needs an administrator: AdminDeleteSoftwareToken makes the next sign-in ask them to set up a new one. The same AWS page says that a new user's very first sign-in can return tokens before any app is set up, with the emailed code as the second factor. Do not promise an authenticator code on the first sign-in without testing it.",
+   "symptom": "MFA is optional and no user ever turns it on, because no page offers it",
+   "fix": "set mfa_configuration = \"ON\" with software_token_mfa_configuration, or build a setup page; write down how to reset a lost device",
+   "aliases": [
+    "optional MFA",
+    "TOTP enrollment",
+    "lost phone"
+   ],
+   "triggers": [
+    "add MFA with Cognito",
+    "choose optional or required MFA",
+    "a customer lost their authenticator app"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa.html and user-pool-settings-mfa-totp.html (read 2026-12-26)"
+  },
+  {
+   "key": "cognito_default_email_limit",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "Cognito's own email sender stops at 50 emails a day for the whole account",
+   "body": "Sign-up codes and password resets share this limit, and it resets at 09:00 UTC. Sign-up is public, so anyone can use it up, and then nobody can create an account. It is fine for a demo. A real shop sends through Amazon SES.",
+   "symptom": "new users stop receiving their confirmation code partway through the day",
+   "fix": "set email_configuration to an SES identity before real customers sign up",
+   "aliases": [
+    "COGNITO_DEFAULT",
+    "verification email not arriving"
+   ],
+   "triggers": [
+    "go live with Cognito sign-up",
+    "confirmation codes do not arrive"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/limits.html (read 2026-12-26)"
+  },
+  {
+   "key": "cognito_browser_token_exchange",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,react,security",
+   "title": "A browser app may call Cognito's /oauth2/token itself, but its content security policy must allow that domain",
+   "body": "The token endpoint answers with Access-Control-Allow-Origin: *, so code flow with PKCE needs no server of our own and no CORS setting. The redirects to /oauth2/authorize and /logout are page loads, which connect-src does not cover. Only the token request is a fetch. Signing out is GET /logout with client_id and logout_uri, not the standard end_session parameters, so OIDC libraries need a hand-written address for it.",
+   "symptom": "sign-in returns to the app with a code and then fails, with a content security policy error in the console",
+   "fix": "add the user pool's domain to connect-src, and build the /logout address yourself",
+   "aliases": [
+    "connect-src cognito",
+    "signoutRedirect does not work with Cognito",
+    "CORS on the token endpoint"
+   ],
+   "triggers": [
+    "sign in to a React app with Cognito",
+    "add a content security policy to an app that signs in",
+    "sign out of Cognito"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html and logout-endpoint.html (read 2026-12-26)"
+  },
+  {
+   "key": "lambda_http_api_claims",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet,security",
+   "title": "On Lambda, the claims API Gateway checked are already in HttpContext.User: no JwtBearer and no AddAuthentication",
+   "body": "Amazon.Lambda.AspNetCoreServer copies requestContext.authorizer.jwt.claims into HttpContext.User with their original names, so read the caller with FindFirstValue(\"sub\"), not ClaimTypes.NameIdentifier. Without an authorizer on the route there is no user at all. Return 401 yourself when sub is missing: RequireAuthorization would need an authentication scheme to answer with. A function in a private network could not fetch Cognito's keys anyway. Only API Gateway may invoke the function, and that is what makes the claims trustworthy.",
+   "symptom": "AddJwtBearer in a Lambda behind a JWT authorizer, or a timeout fetching the issuer's keys from a private subnet",
+   "fix": "put the JWT authorizer on the route, read sub from HttpContext.User at the endpoint, and refuse a request without it",
+   "aliases": [
+    "current user in Lambda",
+    "requestContext.authorizer.jwt.claims",
+    "ClaimsPrincipal is empty on Lambda"
+   ],
+   "triggers": [
+    "read the signed-in customer in an ASP.NET Core Lambda",
+    "add authentication to a .NET API behind API Gateway",
+    "how API Gateway passes token claims to .NET"
+   ],
+   "found_by": "APIGatewayHttpApiV2ProxyFunction.cs in aws/aws-lambda-dotnet, and a run of this app against a stand-in for the Lambda runtime API with HTTP API 2.0 events (2026-12-26)"
+  },
+  {
+   "key": "repeat_check_after_the_lock",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet",
+   "title": "Look for an earlier copy of a request after taking the row lock, not before",
+   "body": "Two copies of one order arrive together. If the check for an earlier copy comes first, both find nothing, the second waits for the stock lock, and then reports the product as sold out although the customer has it. In READ COMMITTED each statement sees what is committed when it starts, so a check after the lock finds the first copy. The primary key still decides when the copies lock different rows.",
+   "symptom": "a double click on the last item shows an error although the order was placed",
+   "fix": "lock the rows, then look up the request's ID, and only then judge the stock",
+   "aliases": [
+    "idempotency key",
+    "double submit",
+    "PUT with a client-made ID"
+   ],
+   "triggers": [
+    "make placing an order safe to repeat",
+    "handle a double click on Buy",
+    "reserve stock in a transaction"
+   ],
+   "found_by": "OrderEndpointTests.The_same_order_sent_many_times_at_once_is_placed_once, which fails when the stock is judged first (2026-12-26)"
+  },
+  {
+   "key": "ef_retry_across_contexts",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet",
+   "title": "One transaction over two DbContexts: share the connection, make a new second context on every try, and turn on its retries too",
+   "body": "With EnableRetryOnFailure, EF Core refuses a transaction of our own unless it runs inside CreateExecutionStrategy().ExecuteAsync. That block can run twice. A second DbContext from dependency injection would keep the entities and the old transaction from the first try, so build it inside the block with UseNpgsql(transaction.Connection) and UseTransactionAsync. Clear the first context's change tracker at the start of the block. SELECT * leaves out xmin, so a raw query for an entity that uses it as its concurrency token must name it. The second context needs EnableRetryOnFailure as well, although it never retries by itself: without it EF wraps a dead connection in InvalidOperationException, and the outer strategy gives up. Npgsql sends BEGIN together with the first query, so a dead pooled connection shows up exactly there.",
+   "symptom": "'NpgsqlRetryingExecutionStrategy' does not support user-initiated transactions, or a retry saves old values, or the first request after a quiet period fails with a 500",
+   "fix": "run the whole transaction inside ExecuteAsync, clear the change tracker first, and create the other module's context from the open connection with EnableRetryOnFailure",
+   "aliases": [
+    "two DbContexts one transaction",
+    "modular monolith transaction",
+    "FOR UPDATE with EF Core"
+   ],
+   "triggers": [
+    "write to two modules in one transaction",
+    "share a transaction between DbContexts",
+    "lock rows with FromSql"
+   ],
+   "found_by": "src/NextAurora.Orders/Features/PlaceOrder.cs and src/NextAurora.Catalog/Features/ReserveStock.cs. OrderEndpointTests.An_order_survives_a_dead_connection got a 500 before the second context had it (2026-12-26)"
+  },
+  {
+   "key": "iam_inline_policy_limit",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,terraform,security",
+   "title": "All inline policies of a role together may hold 10,240 characters: move a growing CI policy to a managed one",
+   "body": "AWS counts every inline policy of the role together and leaves out white space. A managed policy has its own limit of 6,144 characters, and a role can have ten attached. Moving one is not safe in a single apply: Terraform may grow the inline policy that stays before it deletes the one that goes, and AWS refuses the moment they are both there. Attach the managed policy and delete the old inline one first, then apply the rest.",
+   "symptom": "LimitExceeded: Maximum policy size of 10240 bytes exceeded for role",
+   "fix": "put part of the statements in an aws_iam_policy with an attachment, and apply that part first with -target",
+   "aliases": [
+    "policy size quota",
+    "inline vs managed policy",
+    "LimitExceeded PutRolePolicy"
+   ],
+   "triggers": [
+    "add permissions for another service to a CI role",
+    "split an IAM policy",
+    "Maximum policy size exceeded"
+   ],
+   "found_by": "https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_iam-quotas.html, and this repo's ci-apply role, which reached 10,271 characters with Cognito (2026-12-26)"
+  },
+  {
+   "key": "unanswered_request_id_outlives_the_page",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "Keep the ID of an unanswered request outside the component, until there is an answer",
+   "body": "An ID made by the browser makes a request safe to repeat only while the browser remembers it. Component state is gone after a reload, a visit to another page, or a list that is drawn again, and that is what people do when an answer does not come. The next click then makes a new ID and a second order. Forget the ID only on success, or when the server clearly refused.",
+   "symptom": "useState(() => crypto.randomUUID()) or useRef for an idempotency key",
+   "fix": "store the ID in sessionStorage before sending, and remove it on success or on a 400 or 409",
+   "aliases": [
+    "idempotency key in the browser",
+    "ordered twice after a timeout"
+   ],
+   "triggers": [
+    "add a Buy button",
+    "send an idempotency key from React",
+    "retry a failed checkout"
+   ],
+   "found_by": "okl review of the orders change; storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26)"
   }
  ],
  "edges": []

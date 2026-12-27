@@ -1,5 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using NextAurora.Catalog;
+using NextAurora.Api;
 using NextAurora.Catalog.Data;
 using NextAurora.Catalog.Domain;
 using Npgsql;
@@ -39,7 +40,7 @@ public sealed class StoreFixture : IAsyncLifetime
         }
 
         _factory = new ApiFactory(ConnectionString);
-        await _factory.Services.MigrateCatalogAsync();
+        await _factory.Services.MigrateModulesAsync();
         Client = _factory.CreateClient();
     }
 
@@ -62,15 +63,31 @@ public sealed class StoreFixture : IAsyncLifetime
         }
     }
 
-    internal async Task<Product> AddProductAsync(string name, string category = "Test category")
+    internal async Task<Product> AddProductAsync(string name, string category = "Test category", int stock = 10, string currency = "USD")
     {
         await using var scope = _factory!.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
 
         var parent = Category.Create(category, "");
-        var product = Product.Create(name, "", 9.99m, "USD", parent.Id, "seller-1", 10);
+        var product = Product.Create(name, "", 9.99m, currency, parent.Id, "seller-1", stock);
         context.AddRange(parent, product);
         await context.SaveChangesAsync();
         return product;
+    }
+
+    internal async Task<int> GetStockAsync(Guid productId)
+    {
+        await using var scope = _factory!.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Products
+            .Where(p => p.Id == productId).Select(p => p.StockQuantity).SingleAsync();
+    }
+
+    /// <summary>Ends every other connection to the test database, as a network does to idle ones.</summary>
+    internal async Task DropConnectionsAsync()
+    {
+        await using var admin = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = false }.ConnectionString);
+        await using var command = admin.CreateCommand(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+        await command.ExecuteNonQueryAsync();
     }
 }

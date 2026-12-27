@@ -94,9 +94,17 @@ resource "aws_iam_role_policy" "ci" {
   }
 }
 
-# Applying also reads everything a plan reads, so ci-apply lists only what it changes.
-resource "aws_iam_role_policy" "ci_apply_reads" {
-  name   = "reads"
-  role   = aws_iam_role.ci["apply"].id
-  policy = local.ci_policies["plan"]
+# Applying also reads everything a plan reads, so ci-apply lists only what it changes. This is a policy
+# of its own, attached to the role, because AWS limits what is written into a role itself to 10,240
+# characters, and the two together are longer. ci-apply cannot change it: it may touch no policy but
+# those inside function roles.
+resource "aws_iam_policy" "ci_reads" {
+  name        = "nextaurora-ci-reads"
+  description = "What a deployment reads, the same as a plan"
+  policy      = local.ci_policies["plan"]
+}
+
+resource "aws_iam_role_policy_attachment" "ci_apply_reads" {
+  role       = aws_iam_role.ci["apply"].name
+  policy_arn = aws_iam_policy.ci_reads.arn
 }

@@ -1,6 +1,6 @@
 # The public address, and the rules for what gets through it.
 #
-#   route (GET /health) -> integration (how to call the function) -> permission (may it be called?)
+#   route (GET /health) -> token check -> integration (how to call the function) -> permission (may it be called?)
 #
 # A request that matches no route gets a 404 from API Gateway, and the function never starts.
 #
@@ -65,14 +65,36 @@ resource "aws_apigatewayv2_integration" "this" {
   payload_format_version = "2.0"
 }
 
+# Checks the token a signed-in customer sends: Cognito signed it, for this store, and it has not run
+# out. API Gateway does this before it calls the function, so a request without a good token costs
+# nothing to refuse. It passes the customer's ID on to the function.
+resource "aws_apigatewayv2_authorizer" "customers" {
+  name             = "customers"
+  api_id           = aws_apigatewayv2_api.this.id
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+
+  jwt_configuration {
+    issuer   = var.token_issuer
+    audience = [var.token_audience]
+  }
+}
+
 # Which requests are let in. Anything not listed here cannot reach the code at all.
 resource "aws_apigatewayv2_route" "this" {
-  #checkov:skip=CKV_AWS_309:A public, read-only catalog. Orders will need sign-in.
+  #checkov:skip=CKV_AWS_309:The catalog is public. Routes with signed_in need a token.
   for_each = var.routes
 
   api_id    = aws_apigatewayv2_api.this.id
   route_key = each.key
   target    = "integrations/${aws_apigatewayv2_integration.this[each.key].id}"
+
+  authorization_type = each.value.signed_in ? "JWT" : "NONE"
+  authorizer_id      = each.value.signed_in ? aws_apigatewayv2_authorizer.customers.id : null
+
+  # Cognito also hands out an ID token, which is about the customer and not meant for an API. Only the
+  # access token has scopes, so asking for one keeps the ID token out.
+  authorization_scopes = each.value.signed_in ? ["openid"] : null
 }
 
 # A resource policy on the function: only this API, and only this route, may invoke it.

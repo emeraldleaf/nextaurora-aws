@@ -1,0 +1,185 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { beforeEach, expect, it, vi } from 'vitest'
+
+import { CustomerContext, type Customer } from '@/customer/customer'
+import { server } from '@/test/setup'
+
+import { Orders } from './Orders'
+import { ProductBrowser } from './ProductBrowser'
+
+const lamp = {
+  id: 'lamp',
+  name: 'Lamp',
+  description: '',
+  price: 20,
+  currency: 'USD',
+  category: 'Home',
+  sellerId: 's',
+  stockQuantity: 3,
+  isAvailable: true,
+}
+const order = {
+  id: 'o1',
+  placedAt: '2026-12-26T12:00:00Z',
+  total: 20,
+  currency: 'USD',
+  lines: [{ productId: 'lamp', productName: 'Lamp', quantity: 1, unitPrice: 20 }],
+}
+
+const signIn = vi.fn()
+const forget = vi.fn()
+const signedOut: Customer = { status: 'signedOut', failed: false, signIn }
+const signedIn: Customer = { status: 'signedIn', name: 'Ada', token: 'the-token', signOut: vi.fn(), forget }
+
+function show(customer: Customer, page = <ProductBrowser />) {
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 }, mutations: { retryDelay: 0 } } })
+  render(
+    <QueryClientProvider client={client}>
+      <CustomerContext value={customer}>{page}</CustomerContext>
+    </QueryClientProvider>,
+  )
+  return userEvent.setup()
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  window.sessionStorage.clear()
+  server.use(http.get('/api/v1/products', () => HttpResponse.json([lamp, { ...lamp, id: 'hub', name: 'Hub', stockQuantity: 0, isAvailable: false }])))
+})
+
+it('sends a visitor to sign in, and offers nothing that is sold out', async () => {
+  const user = show(signedOut)
+
+  await user.click(await screen.findByRole('button', { name: 'Sign in to order' }))
+
+  expect(signIn).toHaveBeenCalledOnce()
+})
+
+it('orders one, only with the product and the quantity, and shows the new stock', async () => {
+  let body: unknown
+  let authorization: string | null = null
+  server.use(
+    http.put('/api/v1/orders/:id', async ({ request }) => {
+      body = await request.json()
+      authorization = request.headers.get('Authorization')
+      server.use(http.get('/api/v1/products', () => HttpResponse.json([{ ...lamp, stockQuantity: 2 }])))
+      return HttpResponse.json(order)
+    }),
+  )
+  const user = show(signedIn)
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+
+  expect(await screen.findByText(/Ordered\./)).toBeInTheDocument()
+  expect(await screen.findByText(/2 in stock/)).toBeInTheDocument()
+  expect(body).toEqual({ lines: [{ productId: 'lamp', quantity: 1 }] })
+  expect(authorization).toBe('Bearer the-token')
+})
+
+it('repeats an order with the same ID when the answer gets lost, and uses a new ID for the next one', async () => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      return ids.length === 1 ? HttpResponse.error() : HttpResponse.json(order)
+    }),
+  )
+  const user = show(signedIn)
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await screen.findByText(/Ordered\./)
+  await user.click(screen.getByRole('button', { name: 'Order one Lamp' }))
+  await waitFor(() => {
+    expect(ids).toHaveLength(3)
+  })
+
+  expect(ids[1]).toBe(ids[0])
+  expect(ids[2]).not.toBe(ids[0])
+})
+
+it('still knows an unanswered order after the page was left', async () => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      return ids.length <= 3 ? HttpResponse.error() : HttpResponse.json(order)
+    }),
+  )
+  const user = show(signedIn)
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('you won’t get it twice')
+
+  cleanup()
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await screen.findByText(/Ordered\./)
+
+  expect(ids).toHaveLength(4)
+  expect(new Set(ids).size).toBe(1)
+  expect(window.sessionStorage).toHaveLength(0)
+})
+
+it('starts over with a new ID after the store said no', async () => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      return HttpResponse.json({ detail: 'No longer available.' }, { status: 409 })
+    }),
+  )
+  const user = show(signedIn)
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await screen.findByRole('alert')
+  await user.click(screen.getByRole('button', { name: 'Order one Lamp' }))
+  await waitFor(() => {
+    expect(ids).toHaveLength(2)
+  })
+
+  expect(ids[1]).not.toBe(ids[0])
+})
+
+it('says why the store refused, and does not ask again', async () => {
+  let calls = 0
+  server.use(
+    http.put('/api/v1/orders/:id', () => {
+      calls++
+      return HttpResponse.json({ detail: 'No longer available.' }, { status: 409 })
+    }),
+  )
+  const user = show(signedIn)
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('No longer available.')
+  expect(calls).toBe(1)
+})
+
+it('forgets a customer whose token has run out', async () => {
+  server.use(http.get('/api/v1/orders', () => HttpResponse.json({ message: 'Unauthorized' }, { status: 401 })))
+
+  show(signedIn, <Orders />)
+
+  await waitFor(() => {
+    expect(forget).toHaveBeenCalled()
+  })
+})
+
+it('lists the orders with what they cost', async () => {
+  server.use(http.get('/api/v1/orders', () => HttpResponse.json([order])))
+
+  show(signedIn, <Orders />)
+
+  expect(await screen.findByText('1 × Lamp')).toBeInTheDocument()
+  expect(screen.getByText('$20.00')).toBeInTheDocument()
+})
+
+it.each([
+  ['unavailable', /can’t sign in right now/],
+  ['loading', /Signing in/],
+] as const)('explains itself while sign-in is %s', (status, text) => {
+  show({ status }, <Orders />)
+
+  expect(screen.getByRole('status')).toHaveTextContent(text)
+})

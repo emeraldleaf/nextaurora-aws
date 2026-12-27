@@ -278,6 +278,27 @@
       ]
     },
     {
+      "Sid": "ManageSignIn",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:CreateManagedLoginBranding",
+        "cognito-idp:CreateUserPoolClient",
+        "cognito-idp:CreateUserPoolDomain",
+        "cognito-idp:DeleteManagedLoginBranding",
+        "cognito-idp:DeleteUserPool",
+        "cognito-idp:DeleteUserPoolClient",
+        "cognito-idp:DeleteUserPoolDomain",
+        "cognito-idp:SetUserPoolMfaConfig",
+        "cognito-idp:TagResource",
+        "cognito-idp:UntagResource",
+        "cognito-idp:UpdateManagedLoginBranding",
+        "cognito-idp:UpdateUserPool",
+        "cognito-idp:UpdateUserPoolClient",
+        "cognito-idp:UpdateUserPoolDomain"
+      ],
+      "Resource": "arn:aws:cognito-idp:${region}:${account_id}:userpool/*"
+    },
+    {
       "Sid": "DoWhatAwsCannotNarrow",
       "Effect": "Allow",
       "Action": [
@@ -285,6 +306,7 @@
         "cloudfront:CreateFunction",
         "cloudfront:CreateOriginAccessControl",
         "cloudfront:CreateResponseHeadersPolicy",
+        "cognito-idp:CreateUserPool",
         "ec2:GetSecurityGroupsForVpc",
         "sns:Unsubscribe"
       ],

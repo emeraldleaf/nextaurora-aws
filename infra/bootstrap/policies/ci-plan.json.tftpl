@@ -123,9 +123,22 @@
       ]
     },
     {
+      "Sid": "ReadSignIn",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:DescribeManagedLoginBranding",
+        "cognito-idp:DescribeManagedLoginBrandingByClient",
+        "cognito-idp:DescribeUserPool",
+        "cognito-idp:DescribeUserPoolClient",
+        "cognito-idp:GetUserPoolMfaConfig"
+      ],
+      "Resource": "arn:aws:cognito-idp:${region}:${account_id}:userpool/*"
+    },
+    {
       "Sid": "ReadWhatAwsCannotNarrow",
       "Effect": "Allow",
       "Action": [
+        "cognito-idp:DescribeUserPoolDomain",
         "ec2:DescribeAvailabilityZones",
         "ec2:DescribeNetworkAcls",
         "ec2:DescribeNetworkInterfaces",

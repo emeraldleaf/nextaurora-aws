@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Claims;
 using NextAurora.Api;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,6 +16,17 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+
+// On AWS, API Gateway checks who is calling and passes it on. There is no API Gateway on a developer's
+// machine, so there every request comes from one made-up customer.
+if (app.Environment.IsDevelopment())
+{
+    app.Use((context, next) =>
+    {
+        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "local-customer")], "Development"));
+        return next(context);
+    });
+}
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapModules();

@@ -1,6 +1,6 @@
 # NextAurora on AWS
 
-An online store built as a modular monolith: one .NET 10 app on AWS Lambda, behind API Gateway, with PostgreSQL on RDS. The store's pages are a React app on S3 and CloudFront. Terraform defines the infrastructure and GitHub Actions deploys it. GitHub signs in to AWS with OIDC, so no AWS keys are stored anywhere.
+An online store built as a modular monolith: one .NET 10 app on AWS Lambda, behind API Gateway, with PostgreSQL on RDS. The store's pages are a React app on S3 and CloudFront. Terraform defines the infrastructure and GitHub Actions deploys it. Customers sign in through Amazon Cognito, with a code from an authenticator app. GitHub signs in to AWS with OIDC, so no AWS keys are stored anywhere.
 
 It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora), which runs the same store as five microservices.
 
@@ -11,7 +11,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | 1. Foundation | Function, API, logs, CI/CD, `GET /health` | [Live](https://lbcp9gcxo5.execute-api.us-east-2.amazonaws.com/health) |
 | 2. Catalog | List, view, and search products from RDS | Switched on by `database_enabled`. It costs about $29 a month while it is on |
 | 3. Store | Web pages to browse and search the products | [Live](https://d38yluonbynlm6.cloudfront.net) |
-| 4. Orders | Customers sign in with MFA and place an order, which reserves stock in one transaction | Planned |
+| 4. Orders | Customers sign in with MFA and place an order, which reserves stock in one transaction | In the store, while the database is on |
 | 5. Images | Product images on S3 | Planned |
 | 6. Background work | Payment, shipping, and notification from an SQS queue | Planned |
 
@@ -41,7 +41,7 @@ Starting the copy adds about 0.4 seconds. The database query took at most 0.26 s
 
 ## How it works
 
-![Overview. A browser calls CloudFront, which gets the pages from an S3 bucket and sends /api requests to API Gateway. API Gateway calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
+![Overview. A browser calls CloudFront, which gets the pages from an S3 bucket and sends /api requests to API Gateway. The browser also opens Cognito to sign in with MFA. API Gateway checks the token and calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
 
 To change this picture or the Terraform one, open its file from `docs` at [excalidraw.com](https://excalidraw.com) and export it as an SVG again, with **Embed scene** on. The other diagrams are text in this file.
 
@@ -50,9 +50,10 @@ To change this picture or the Terraform one, open its file from `docs` at [excal
 ```mermaid
 flowchart LR
     browser([Browser]) -->|HTTPS| cdn[CloudFront]
+    browser -->|sign in| cognito[Cognito]
     cdn -->|pages| bucket[(S3 bucket)]
     cdn -->|/api| gateway[API Gateway]
-    gateway -->|listed routes only| api
+    gateway -->|listed routes only,<br/>orders only with a token| api
 
     subgraph network [Private network, no internet access]
         api[API function<br/>.NET 10 on Lambda]
@@ -67,7 +68,37 @@ flowchart LR
 
 The pages and the API share one address, so the browser sees a single site and the API needs no CORS settings. CloudFront keeps copies of the pages, but never of an API answer. It sends an address without a file ending, such as `/orders`, to the store's one page, which says so when there is nothing to show.
 
-API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and only `/health` exists. The store still opens then, and says that it could not load the products.
+API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and only `/health` exists. The store still opens then, and says that it could not load the products. Customers can sign in, but not order.
+
+### Signing in and ordering
+
+```mermaid
+sequenceDiagram
+    actor customer as Customer
+    participant store as Store (browser)
+    participant cognito as Cognito
+    participant gateway as API Gateway
+    participant api as API function
+    participant db as PostgreSQL
+
+    customer->>store: Sign in
+    store->>cognito: Open the sign-in page
+    customer->>cognito: Email, password, code from the app
+    cognito->>store: One-time code
+    store->>cognito: One-time code and proof (PKCE)
+    cognito->>store: Token, good for 15 minutes
+    customer->>store: Order one
+    store->>gateway: PUT /api/v1/orders/{id} with the token
+    gateway->>gateway: Check signature, app, expiry and scope
+    gateway->>api: The order and the customer's ID
+    api->>db: One transaction: lock the products,<br/>take the stock, save the order
+    api->>store: The order
+```
+
+- **The function never checks a token itself.** API Gateway does that first, with Cognito's public keys, so a bad request costs almost nothing. The function has no internet access, so it could not fetch those keys. Only API Gateway may call it, and it answers 401 when there is no customer.
+- **Tokens stay in the page's memory**, not in browser storage, where any script that gets into the page could read them. A reload therefore signs the customer out of the store. Cognito remembers them for an hour, so signing in again takes one click. Keeping them signed in across reloads needs a server that holds the tokens and gives the browser a cookie. That is the better choice for a real shop, and one more thing to run.
+- **The browser makes up the order's ID.** A double click or a retry sends the same ID, and gets the first order back. The browser keeps the ID until there is an answer, so this also holds after a reload.
+- **Orders and stock change together.** Orders asks Catalog to reserve stock through one public interface, `ICatalogStock`, inside its own database transaction. Catalog locks the product rows, so two customers cannot both get the last item. Prices and names come from the database, never from the request.
 
 ### A deployment
 
@@ -80,7 +111,7 @@ flowchart TB
 
     subgraph main [Push to main: can change AWS]
         direction LR
-        check2[Run the tests<br/>and checks] --> apply[terraform plan<br/>and apply<br/>as ci-apply] --> migrate[Invoke the<br/>migrate function] --> call[Call the API] --> upload[Upload and open<br/>the store]
+        check2[Run the tests<br/>and checks] --> apply[terraform plan<br/>and apply<br/>as ci-apply] --> migrate[Invoke the<br/>migrate function] --> call[Call the API] --> upload[Upload and open<br/>the store and the<br/>sign-in page]
     end
 
     pr -->|review and merge| main
@@ -101,7 +132,7 @@ API Gateway does the counting, so the alarm also covers failures the code never 
 
 ### The Terraform
 
-![The Terraform. The bootstrap folder, applied by hand, holds the state bucket, GitHub sign-in, two CI roles and the permissions boundary. The app folder, applied by GitHub Actions, connects six modules: storefront, http_api, lambda_function, database, network and alarm. The database and network exist only with database_enabled, and the alarm only with alarm_email.](docs/terraform.excalidraw.svg)
+![The Terraform. The bootstrap folder, applied by hand, holds the state bucket, GitHub sign-in, two CI roles and the permissions boundary. The app folder, applied by GitHub Actions, connects seven modules: storefront, sign_in, http_api, lambda_function, database, network and alarm. The database and network exist only with database_enabled, and the alarm only with alarm_email.](docs/terraform.excalidraw.svg)
 
 There are two folders because a deployment must not be able to change its own permissions. `infra/bootstrap` decides what GitHub Actions may do, so only a person applies it. [IAM policies](#iam-policies) has the details.
 
@@ -110,14 +141,15 @@ There are two folders because a deployment must not be able to change its own pe
 | Path | What it holds |
 | --- | --- |
 | `src/NextAurora.Api` | The web host. Adds each module, connects to the database, and starts the app, on Lambda or on your machine. Also holds the migrate function |
-| `src/NextAurora.Catalog` | The Catalog module: domain, queries, and its own database schema |
+| `src/NextAurora.Catalog` | The Catalog module: products, search and stock, in its own database schema |
+| `src/NextAurora.Orders` | The Orders module: placing and listing orders, in its own database schema |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
 | `storefront` | The store's pages: React and TypeScript, with their own tests |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
-| `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
+| `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, customer accounts in Cognito, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
 
-Each module is its own project with one public class, such as `CatalogModule`. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
+Each module is its own project with one public class, such as `CatalogModule`, and at most a small contract for the others, such as `ICatalogStock` and what it returns. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
 
 ## Run it locally
 
@@ -139,7 +171,7 @@ npm ci
 npm run dev
 ```
 
-It passes `/api` on to the API, as CloudFront does on AWS. `npm test` and `npm run lint` need no API.
+It passes `/api` on to the API, as CloudFront does on AWS. There is no Cognito or API Gateway on your machine, so both sides treat you as one made-up customer who is always signed in. The API does that in Development only, and a build of the store leaves it out. `npm test` and `npm run lint` need no API.
 
 `dotnet test` starts its own PostgreSQL container. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. The tests create a separate database there and drop it afterwards.
 
@@ -175,6 +207,10 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Someone changes the store's pages | Only `ci-apply` and the owner can write to their bucket, and only CloudFront can read it |
 | A script that does not belong runs in a page | The browser is told to run scripts from this site only, and never to show the store inside another one |
 | Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
+| Someone guesses or steals a password | Everyone needs a second step from an authenticator app. AWS says that a new customer's first sign-in may count the emailed code as that step, and that the app is needed every time after it. Cognito makes each wrong guess wait longer, up to about 15 minutes, and a failed sign-in does not say whether the address has an account. Signing up does. Our code never sees a password |
+| Someone uses a customer's token | It works for 15 minutes at most, and stays in the page's memory. It can call this API and read the customer's own email address, but cannot change the account |
+| A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. A test signs in as two customers to prove it |
+| Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
 | A flood of requests | AWS blocks common network attacks at no charge. CloudFront answers most requests for pages from its own copies. API Gateway allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
 | Failures nobody notices | An alarm sends an email after any 5xx error |
 
@@ -182,17 +218,19 @@ Left out on purpose, and when to add it:
 
 | Not here | Why not yet | When |
 | --- | --- | --- |
-| Sign-in and MFA | The catalog is public and read-only, so there is nothing to sign in for | With orders. Amazon Cognito issues the tokens and API Gateway checks them before the function starts. MFA required for administrators, optional for shoppers |
-| A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no accounts or payments to protect. It cannot attach to this type of API, but it can attach to CloudFront | With sign-in. The API's own address must then refuse requests that skip CloudFront |
-| Deletion protection and longer backups | The data is a demo that the migrations put back, and the database has an off switch | Before the first real order |
+| A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no payments to protect. Cognito already slows down guessing. It cannot attach to this type of API, but it can attach to CloudFront and to Cognito | Before the first real customer. The API's own address must then refuse requests that skip CloudFront |
+| Sending email through Amazon SES | Cognito's own sender is free but stops at 50 emails a day. Sign-up is open to all, so somebody could use those up, and new customers would then get no code | Before the first real customer |
+| A sign-in that survives a reload | It needs a server that holds the tokens. See [Signing in and ordering](#signing-in-and-ordering) | When it bothers customers |
+| Administrators | Nobody manages products in the store yet | With the first page for them |
+| Deletion protection and longer backups | The products are a demo that a new database starts with again, the orders are for show, and the database has an off switch | Before the first real customer, for the accounts and the database |
 
 ## IAM policies
 
 Each role gets only what it needs, and every policy is a file you can read:
 
 - `ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
-- `ci-apply` lists what a deployment changes. Terraform gives the same role the `ci-plan` policy too, so the reads are written once. AWS's policy checker says `apigateway:TagResource` does not exist, but creating the API's stage fails without it.
-- CloudFront gives its settings random IDs, so both roles name them by type and not by name. The function that sorts out page addresses is the exception. That is acceptable while this project has only one store.
+- `ci-apply` lists what a deployment changes. The role also gets the `ci-plan` policy, so the reads are written once. That one is attached as a policy of its own, `nextaurora-ci-reads`, because the two together are longer than the 10,240 characters AWS allows inside a role. AWS's policy checker says `apigateway:TagResource` does not exist, but creating the API's stage fails without it.
+- CloudFront and Cognito give their settings random IDs, so both roles name them by type and not by name. Only the function that sorts out page addresses is named. That is acceptable while this project has only one store. Neither role can list, read or change a single customer, but `ci-apply` can delete all of them at once, by deleting the user pool.
 - `fn-api` and `fn-migrate` are what each function may do.
 - `fn-boundary` is a permissions boundary: the most any function may ever do, whatever its own policy says. `ci-apply` can only create or change a function role that carries it, and cannot edit or remove it. Without it, a deployment could write itself a role with full access and run code with it.
 
@@ -272,6 +310,17 @@ After that, work in pull requests: opening one runs the tests and `terraform pla
 
 You then get an email when the API returns a 5xx error, at most one until a five-minute period passes without errors. Without the secret there is no alarm.
 
+## Help a customer who lost their phone
+
+Without the authenticator app, nobody can sign in, and only you can reset it. First make sure that the person really owns the account, for example by answering from its email address. Then:
+
+```bash
+aws cognito-idp admin-delete-software-token --region us-east-2 \
+  --user-pool-id <user_pool_id> --username <email>
+```
+
+The next sign-in asks for the password and then shows how to set up a new app. The pool's ID is the last part of `issuer` in the store's `/config.json`.
+
 ## Turn the database on
 
 The network, database, and Secrets Manager endpoint cost about $29 a month, so `database_enabled` can switch them off.
@@ -297,7 +346,7 @@ The network, database, and Secrets Manager endpoint cost about $29 a month, so `
 
    If the API was already deployed, the first run fails. Either `terraform apply` stops with "Provider produced inconsistent final plan", or it succeeds and the last step, **Call the API**, gets a 500 error. Choose **Re-run failed jobs** in GitHub, and the second run finishes the work. Do it soon: by then the database exists and costs money, but the API is not connected to it. This is a known bug in Terraform's AWS provider ([#34913](https://github.com/hashicorp/terraform-provider-aws/issues/34913), [#38755](https://github.com/hashicorp/terraform-provider-aws/issues/38755)): it overlooks settings added to an existing function when their values are not known yet.
 
-Setting it back to `false` deletes the database and its data. Allow 20 minutes or more, because AWS is slow to release a function's network interfaces.
+Setting it back to `false` deletes the database and its data, including all orders. Customer accounts stay. Allow 20 minutes or more, because AWS is slow to release a function's network interfaces.
 
 ## Lessons for coding agents
 
@@ -320,6 +369,6 @@ terraform init -backend-config="bucket=<state_bucket>" -backend-config="region=u
 terraform destroy
 ```
 
-It asks for `account_id`. The store's bucket goes too, with its pages.
+It asks for `account_id`. The store's bucket goes too, with its pages, and so do all customer accounts.
 
 Bootstrap can stay; it costs next to nothing. Its bucket has `prevent_destroy` set, so removing it is a deliberate edit.

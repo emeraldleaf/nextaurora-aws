@@ -70,6 +70,11 @@ run "pull_requests_only_read" {
     ])
     error_message = "ci-plan may do more than read, or may read passwords."
   }
+
+  assert {
+    condition     = aws_iam_policy.ci_reads.policy == aws_iam_role_policy.ci["plan"].policy
+    error_message = "What ci-apply gets as its reads must be exactly what ci-plan may read."
+  }
 }
 
 # Without these, a deployment could give itself full access: write a role that has it, or borrow one.

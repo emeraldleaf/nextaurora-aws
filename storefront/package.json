@@ -10,8 +10,11 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.10",
+    "oidc-client-ts": "^3.5.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-oidc-context": "^3.3.1",
+    "wouter": "^3.13.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

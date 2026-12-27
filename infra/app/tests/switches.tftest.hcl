@@ -21,7 +21,7 @@ run "everything_off" {
   }
 
   assert {
-    condition     = length(local.api_routes) == 1 && local.api_routes[0] == "GET /health"
+    condition     = keys(local.api_routes) == ["GET /health"]
     error_message = "Only /health works without a database."
   }
 
@@ -52,13 +52,27 @@ run "database_on" {
   }
 
   assert {
-    condition     = length(local.api_routes) == 4
-    error_message = "The product routes are missing."
+    condition     = length(local.api_routes) == 6
+    error_message = "The product or order routes are missing."
   }
 
   assert {
     condition     = output.migrate_function == "nextaurora-migrate"
     error_message = "The deployment would skip the migrations."
+  }
+
+  assert {
+    condition     = alltrue([for route, signed_in in local.api_routes : signed_in == strcontains(route, "/orders")])
+    error_message = "Orders are for signed-in customers only, and the catalog is for everyone."
+  }
+
+  assert {
+    condition = jsondecode(output.store_config) == {
+      clientId = module.sign_in.client_id
+      issuer   = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_mock"
+      loginUrl = module.sign_in.login_url
+    }
+    error_message = "The store would not know where to sign people in."
   }
 }
 

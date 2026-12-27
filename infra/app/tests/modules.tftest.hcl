@@ -11,13 +11,34 @@ run "api_admits_only_its_routes" {
   variables {
     name = "sample"
     routes = {
-      "GET /products/{id}" = { function_name = "sample", invoke_arn = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/sample/invocations" }
+      "GET /products/{id}" = { function_name = "sample", signed_in = false, invoke_arn = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/sample/invocations" }
+      "GET /orders"        = { function_name = "sample", signed_in = true, invoke_arn = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/sample/invocations" }
     }
+    token_issuer   = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_mock"
+    token_audience = "store"
   }
 
   assert {
     condition     = aws_lambda_permission.this["GET /products/{id}"].source_arn == "arn:aws:execute-api:us-east-1:111122223333:mock/*/GET/products/*"
     error_message = "API Gateway may call the function for the wrong requests, or not at all."
+  }
+
+  assert {
+    condition = (
+      aws_apigatewayv2_route.this["GET /orders"].authorization_type == "JWT" &&
+      aws_apigatewayv2_route.this["GET /orders"].authorizer_id == aws_apigatewayv2_authorizer.customers.id &&
+      aws_apigatewayv2_route.this["GET /orders"].authorization_scopes == toset(["openid"]) &&
+      aws_apigatewayv2_route.this["GET /products/{id}"].authorization_type == "NONE"
+    )
+    error_message = "A route for customers must ask for an access token, and a public one must not."
+  }
+
+  assert {
+    condition = (
+      one(aws_apigatewayv2_authorizer.customers.jwt_configuration).issuer == var.token_issuer &&
+      one(aws_apigatewayv2_authorizer.customers.jwt_configuration).audience == toset([var.token_audience])
+    )
+    error_message = "Tokens from another sign-in system, or made for another app, would be accepted."
   }
 
   assert {
@@ -107,6 +128,15 @@ run "store_is_private_behind_cloudfront" {
     name        = "sample"
     bucket_name = "sample"
     api_domain  = "abc123.execute-api.us-east-1.amazonaws.com"
+    login_url   = "https://sample.auth.us-east-1.amazoncognito.com"
+  }
+
+  assert {
+    condition = contains(
+      split("; ", one(one(aws_cloudfront_response_headers_policy.this.security_headers_config).content_security_policy).content_security_policy),
+      "connect-src 'self' https://sample.auth.us-east-1.amazoncognito.com"
+    )
+    error_message = "The store must be able to finish a sign-in, and must send data nowhere else."
   }
 
   assert {
@@ -142,5 +172,45 @@ run "store_is_private_behind_cloudfront" {
       length(aws_cloudfront_distribution.this.ordered_cache_behavior[0].function_association) == 0
     )
     error_message = "Unknown pages must open the store, and API addresses must stay as they are."
+  }
+}
+
+run "sign_in_needs_a_second_step" {
+  module {
+    source = "./modules/sign_in"
+  }
+
+  variables {
+    name          = "sample"
+    domain_prefix = "sample"
+    store_url     = "https://store.example.com/"
+  }
+
+  assert {
+    condition = (
+      aws_cognito_user_pool.this.mfa_configuration == "ON" &&
+      one(aws_cognito_user_pool.this.software_token_mfa_configuration).enabled &&
+      length(aws_cognito_user_pool.this.sms_configuration) == 0
+    )
+    error_message = "Everyone needs a code from an authenticator app, and nobody may use text messages."
+  }
+
+  assert {
+    condition = (
+      !aws_cognito_user_pool_client.store.generate_secret &&
+      aws_cognito_user_pool_client.store.allowed_oauth_flows == toset(["code"]) &&
+      aws_cognito_user_pool_client.store.explicit_auth_flows == toset(["ALLOW_REFRESH_TOKEN_AUTH"])
+    )
+    error_message = "Signing in must go through the sign-in page, and a web page cannot keep a secret."
+  }
+
+  assert {
+    condition     = aws_cognito_user_pool_client.store.callback_urls == toset(["https://store.example.com/"])
+    error_message = "A sign-in could be sent to another site."
+  }
+
+  assert {
+    condition     = output.login_url == "https://sample.auth.us-east-1.amazoncognito.com"
+    error_message = "The store would open the wrong sign-in page."
   }
 }

@@ -39,7 +39,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             entity.HasIndex(e => e.SellerId);
 
             // PostgreSQL stamps every row with the transaction that last wrote it (xmin). EF checks
-            // it on update, so two buyers cannot both take the last item.
+            // it on update, so a change based on old values is refused. Orders also lock the row first.
             entity.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
         });
 
@@ -64,7 +64,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             new { Id = homeId, Name = "Home & Kitchen", Description = "Furniture, decor, appliances" },
             new { Id = booksId, Name = "Books", Description = "Fiction, non-fiction, technical" });
 
-        // SellerId is a fixed seed value — in real usage this would be a Keycloak `sub` claim.
+        // SellerId is a fixed seed value — in real usage this would be the `sub` claim from Cognito.
         const string SeedSellerId = "seed-seller-1";
         var createdAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 

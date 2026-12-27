@@ -8,6 +8,15 @@ output "store_bucket" {
   value       = module.storefront.bucket
 }
 
+output "store_config" {
+  description = "What the store needs to know to sign people in. The deployment uploads it as config.json. None of it is secret."
+  value = jsonencode({
+    clientId = module.sign_in.client_id
+    issuer   = module.sign_in.issuer
+    loginUrl = module.sign_in.login_url
+  })
+}
+
 output "api_url" {
   description = "Public address of the API. Add /health to try it."
   value       = module.http_api.url

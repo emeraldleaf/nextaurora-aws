@@ -1,0 +1,79 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+
+import { ApiError } from '@/api/client'
+import { ordersQuery } from '@/api/orders'
+import { useCustomer, type Customer } from '@/customer/customer'
+import { formatPrice } from '@/formatPrice'
+
+export function Orders() {
+  const customer = useCustomer()
+
+  return (
+    <section className="mx-auto max-w-5xl p-6">
+      <h1 className="mb-6 text-2xl font-semibold">Your orders</h1>
+      {customer.status === 'signedIn' ? (
+        <OrderList customer={customer} />
+      ) : customer.status === 'signedOut' ? (
+        <p className="text-zinc-600">
+          <button type="button" className="underline hover:text-zinc-900" onClick={customer.signIn}>
+            Sign in
+          </button>{' '}
+          to see your orders.
+        </p>
+      ) : (
+        <p role="status" className="text-zinc-600">
+          {customer.status === 'loading' ? 'Signing in…' : 'You can’t sign in right now. Please try again in a minute.'}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function OrderList({ customer }: Readonly<{ customer: Extract<Customer, { status: 'signedIn' }> }>) {
+  const { data: orders, error } = useQuery(ordersQuery(customer.token))
+  const isRefused = error instanceof ApiError && error.status === 401
+  const { forget } = customer
+
+  useEffect(() => {
+    if (isRefused) forget()
+  }, [isRefused, forget])
+
+  if (error) {
+    return (
+      <p role="alert" className="text-red-700">
+        Couldn&apos;t load your orders. Please try again in a minute.
+      </p>
+    )
+  }
+  if (!orders) {
+    return (
+      <p role="status" className="text-zinc-600">
+        Loading your orders…
+      </p>
+    )
+  }
+  if (orders.length === 0) return <p className="text-zinc-600">You haven&apos;t ordered anything yet.</p>
+
+  return (
+    <ul className="space-y-4">
+      {orders.map((order) => (
+        <li key={order.id} className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-medium">
+              {new Date(order.placedAt).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}
+            </h2>
+            <span className="text-sm font-semibold">{formatPrice(order.total, order.currency)}</span>
+          </div>
+          <ul className="mt-1 text-sm text-zinc-600">
+            {order.lines.map((line) => (
+              <li key={line.productId}>
+                {line.quantity} × {line.productName}
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  )
+}

@@ -1,0 +1,274 @@
+using System.Net;
+using System.Net.Http.Json;
+using AwesomeAssertions;
+using NextAurora.Catalog.Domain;
+using NextAurora.Orders.Features;
+using Xunit;
+
+namespace NextAurora.Tests;
+
+public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<StoreFixture>
+{
+    private const string Orders = "/api/v1/orders";
+
+    private readonly string _customer = NewCustomer();
+
+    [Fact]
+    public async Task An_order_takes_the_stock_and_shows_up_in_the_customers_list()
+    {
+        var lamp = await store.AddProductAsync("Lamp", stock: 10);
+        var chair = await store.AddProductAsync("Chair", stock: 5);
+        var id = Guid.NewGuid();
+
+        var order = await ReadAsync(await PlaceAsync(id, (lamp, 2), (chair, 1)));
+
+        order.Id.Should().Be(id);
+        order.Total.Should().Be(3 * 9.99m);
+        order.Currency.Should().Be("USD");
+        order.Lines.Select(l => (l.ProductName, l.Quantity, l.UnitPrice)).Should().Equal(("Chair", 1, 9.99m), ("Lamp", 2, 9.99m));
+        (await store.GetStockAsync(lamp.Id)).Should().Be(8);
+        (await store.GetStockAsync(chair.Id)).Should().Be(4);
+        (await ListAsync(_customer)).Should().ContainSingle().Which.Should().BeEquivalentTo(order, options => options
+            // PostgreSQL keeps microseconds, and .NET counts in tenths of one.
+            .Using<DateTime>(c => c.Subject.Should().BeCloseTo(c.Expectation, TimeSpan.FromMilliseconds(1))).WhenTypeIs<DateTime>());
+    }
+
+    [Fact]
+    public async Task The_last_item_makes_the_product_unavailable()
+    {
+        var product = await store.AddProductAsync("Last one", stock: 1);
+
+        (await PlaceAsync(Guid.NewGuid(), (product, 1))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = await store.Client.GetFromJsonAsync<Catalog.Features.ProductDto>($"/api/v1/products/{product.Id}");
+        after!.IsAvailable.Should().BeFalse();
+        after.StockQuantity.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task If_one_product_is_short_nothing_is_ordered_or_taken()
+    {
+        var plenty = await store.AddProductAsync("Plenty", stock: 10);
+        var short1 = await store.AddProductAsync("Short", stock: 1);
+
+        (await PlaceAsync(Guid.NewGuid(), (plenty, 1), (short1, 2))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await SendAsync(_customer, Guid.NewGuid(), [new(plenty.Id, 1), new(Guid.NewGuid(), 1)])).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await store.GetStockAsync(plenty.Id)).Should().Be(10);
+        (await store.GetStockAsync(short1.Id)).Should().Be(1);
+        (await ListAsync(_customer)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Products_in_two_currencies_cannot_share_an_order()
+    {
+        var dollars = await store.AddProductAsync("Dollars");
+        var euros = await store.AddProductAsync("Euros", currency: "EUR");
+
+        (await PlaceAsync(Guid.NewGuid(), (dollars, 1), (euros, 1))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await store.GetStockAsync(dollars.Id)).Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Customers_racing_for_the_last_items_never_get_more_than_there_are()
+    {
+        var product = await store.AddProductAsync("Rare", stock: 3);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ =>
+            SendAsync(NewCustomer(), Guid.NewGuid(), [new(product.Id, 1)])));
+
+        answers.Count(a => a.StatusCode == HttpStatusCode.OK).Should().Be(3);
+        answers.Count(a => a.StatusCode == HttpStatusCode.Conflict).Should().Be(9);
+        (await store.GetStockAsync(product.Id)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Orders_for_the_same_products_in_another_order_do_not_block_each_other()
+    {
+        var a = await store.AddProductAsync("First", stock: 100);
+        var b = await store.AddProductAsync("Second", stock: 100);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(i =>
+            i % 2 == 0 ? PlaceAsync(Guid.NewGuid(), (a, 1), (b, 1)) : PlaceAsync(Guid.NewGuid(), (b, 1), (a, 1))));
+
+        answers.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        (await store.GetStockAsync(a.Id)).Should().Be(80);
+    }
+
+    [Fact]
+    public async Task Sending_an_order_again_returns_the_first_one()
+    {
+        var product = await store.AddProductAsync("Once", stock: 5);
+        var id = Guid.NewGuid();
+        var first = await ReadAsync(await PlaceAsync(id, (product, 2)));
+
+        var again = await ReadAsync(await PlaceAsync(id, (product, 2)));
+
+        again.Id.Should().Be(first.Id);
+        again.PlacedAt.Should().BeCloseTo(first.PlacedAt, TimeSpan.FromMilliseconds(1));
+        (await store.GetStockAsync(product.Id)).Should().Be(3);
+    }
+
+    // The order takes everything, so a copy that looked at the stock alone would say it is sold out.
+    [Fact]
+    public async Task The_same_order_sent_many_times_at_once_is_placed_once()
+    {
+        var product = await store.AddProductAsync("Double click", stock: 1);
+        var id = Guid.NewGuid();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => PlaceAsync(id, (product, 1))));
+
+        answers.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        (await store.GetStockAsync(product.Id)).Should().Be(0);
+        (await ListAsync(_customer)).Should().ContainSingle();
+    }
+
+    // Lambda drops idle connections without telling the app, so the next order starts on a dead one.
+    [Fact]
+    public async Task An_order_survives_a_dead_connection()
+    {
+        var product = await store.AddProductAsync("After a break", stock: 5);
+        await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
+
+        await store.DropConnectionsAsync();
+
+        await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
+        (await store.GetStockAsync(product.Id)).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task An_ID_cannot_be_used_for_a_different_order()
+    {
+        var product = await store.AddProductAsync("Changed", stock: 5);
+        var other = await store.AddProductAsync("Other", stock: 5);
+        var id = Guid.NewGuid();
+        await ReadAsync(await PlaceAsync(id, (product, 1)));
+
+        (await PlaceAsync(id, (product, 2))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await PlaceAsync(id, (other, 1))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await store.GetStockAsync(product.Id)).Should().Be(4);
+        (await store.GetStockAsync(other.Id)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Different_orders_with_one_ID_at_once_leave_only_one()
+    {
+        var a = await store.AddProductAsync("Clash A", stock: 5);
+        var b = await store.AddProductAsync("Clash B", stock: 5);
+        var id = Guid.NewGuid();
+
+        var answers = await Task.WhenAll(PlaceAsync(id, (a, 1)), PlaceAsync(id, (b, 1)));
+
+        answers.Select(r => r.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        (await store.GetStockAsync(a.Id) + await store.GetStockAsync(b.Id)).Should().Be(9);
+    }
+
+    [Fact]
+    public async Task Customers_cannot_see_each_others_orders()
+    {
+        var product = await store.AddProductAsync("Private");
+        var id = Guid.NewGuid();
+        await ReadAsync(await PlaceAsync(id, (product, 1)));
+        var stranger = NewCustomer();
+
+        (await ListAsync(stranger)).Should().BeEmpty();
+
+        var answer = await SendAsync(stranger, id, [new(product.Id, 1)]);
+        answer.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await answer.Content.ReadAsStringAsync()).Should().NotContain("Private");
+    }
+
+    [Fact]
+    public async Task Nothing_works_without_a_customer()
+    {
+        var product = await store.AddProductAsync("Not for strangers");
+
+        (await SendAsync(customer: null, Guid.NewGuid(), [new(product.Id, 1)])).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await store.Client.GetAsync(new Uri(Orders, UriKind.Relative))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        (await store.GetStockAsync(product.Id)).Should().Be(10);
+    }
+
+    [Fact]
+    public async Task A_price_or_customer_in_the_request_is_ignored()
+    {
+        var product = await store.AddProductAsync("Full price");
+        var body = new
+        {
+            customerId = "someone-else",
+            total = 0.01m,
+            lines = new[] { new { productId = product.Id, quantity = 1, unitPrice = 0.01m, productName = "Cheap" } },
+        };
+
+        var order = await ReadAsync(await SendAsync(_customer, Guid.NewGuid(), body));
+
+        order.Total.Should().Be(9.99m);
+        order.Lines.Should().ContainSingle().Which.ProductName.Should().Be("Full price");
+        (await ListAsync(_customer)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task An_order_that_makes_no_sense_is_refused()
+    {
+        var id = Guid.NewGuid();
+        PlaceOrderLine one = new(id, 1);
+
+        PlaceOrderRequest[] requests =
+        [
+            new(Lines: null),
+            new([]),
+            new([null]),
+            new([one with { Quantity = 0 }]),
+            new([one with { Quantity = PlaceOrderRequest.MaxQuantity + 1 }]),
+            new([one, one]),
+            new([.. Enumerable.Range(0, PlaceOrderRequest.MaxLines + 1).Select(_ => new PlaceOrderLine(Guid.NewGuid(), 1))]),
+        ];
+
+        foreach (var request in requests)
+        {
+            (await SendAsync(_customer, id, request)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+    }
+
+    [Fact]
+    public async Task The_list_starts_with_the_newest_order()
+    {
+        var product = await store.AddProductAsync("Again");
+        var first = await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
+        var second = await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
+
+        (await ListAsync(_customer)).Select(o => o.Id).Should().Equal(second.Id, first.Id);
+    }
+
+    private static string NewCustomer() => Guid.NewGuid().ToString();
+
+    private Task<HttpResponseMessage> PlaceAsync(Guid id, params (Product Product, int Quantity)[] lines) =>
+        SendAsync(_customer, id, [.. lines.Select(l => new PlaceOrderLine(l.Product.Id, l.Quantity))]);
+
+    private Task<HttpResponseMessage> SendAsync(string? customer, Guid id, PlaceOrderLine[] lines) =>
+        SendAsync(customer, id, new PlaceOrderRequest(lines));
+
+    private async Task<HttpResponseMessage> SendAsync<T>(string? customer, Guid id, T body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"{Orders}/{id}", UriKind.Relative)) { Content = JsonContent.Create(body) };
+        request.Headers.Add(ApiFactory.CustomerHeader, customer ?? "");
+        return await store.Client.SendAsync(request);
+    }
+
+    private async Task<List<OrderDto>> ListAsync(string customer)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Orders, UriKind.Relative));
+        request.Headers.Add(ApiFactory.CustomerHeader, customer);
+        using var response = await store.Client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<List<OrderDto>>())!;
+    }
+
+    private static async Task<OrderDto> ReadAsync(HttpResponseMessage response)
+    {
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<OrderDto>())!;
+    }
+}

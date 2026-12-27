@@ -1,0 +1,56 @@
+import { queryOptions } from '@tanstack/react-query'
+
+import { ApiError, request } from './client'
+
+// The same fields as OrderDto in src/NextAurora.Orders.
+export interface Order {
+  id: string
+  placedAt: string
+  total: number
+  currency: string
+  lines: { productId: string; productName: string; quantity: number; unitPrice: number }[]
+}
+
+export function ordersQuery(token: string) {
+  return queryOptions({
+    // The token changes every 15 minutes, and the orders do not change with it.
+    queryKey: ['orders'],
+    queryFn: ({ signal }) =>
+      request<Order[]>('/api/v1/orders', { signal, headers: { Authorization: `Bearer ${token}` } }),
+    retry: isWorthRepeating,
+  })
+}
+
+/** Sending the same ID again returns the first order, so this is safe to repeat. */
+function placeOrder(token: string, id: string, lines: { productId: string; quantity: number }[]) {
+  return request<Order>(`/api/v1/orders/${id}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lines }),
+  })
+}
+
+// The ID of an order without an answer yet, kept until there is one. The page may be left or loaded
+// again in between, so it cannot live in the button. It is not a secret.
+const key = (productId: string) => `unanswered-order:${productId}`
+
+/** Places an order for one, or repeats the last one for this product if its answer never came. */
+export async function orderOne(token: string, productId: string) {
+  const id = window.sessionStorage.getItem(key(productId)) ?? crypto.randomUUID()
+  window.sessionStorage.setItem(key(productId), id)
+  try {
+    const order = await placeOrder(token, id, [{ productId, quantity: 1 }])
+    window.sessionStorage.removeItem(key(productId))
+    return order
+  } catch (error) {
+    // The store said no, so there is no order with this ID. A 401 or 429 comes before the store.
+    if (error instanceof ApiError && [400, 409].includes(error.status)) window.sessionStorage.removeItem(key(productId))
+    throw error
+  }
+}
+
+// Yes when the answer got lost, or the API was busy or broken. No when it understood and refused.
+export function isWorthRepeating(failures: number, error: Error) {
+  const refused = error instanceof ApiError && error.status < 500 && error.status !== 429
+  return failures < 2 && !refused
+}

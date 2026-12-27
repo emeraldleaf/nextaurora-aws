@@ -1,31 +1,46 @@
 using AwesomeAssertions;
 using NetArchTest.Rules;
 using NextAurora.Catalog;
+using NextAurora.Orders;
 using Xunit;
 
 namespace NextAurora.Tests;
 
 public class ModuleBoundaryTests
 {
-    [Fact]
-    public void A_module_exposes_only_its_front_door()
+    public static TheoryData<Type, Type[]> Modules => new()
     {
-        var exposed = typeof(CatalogModule).Assembly.GetExportedTypes()
+        // Orders reserves stock through the last two.
+        { typeof(CatalogModule), [typeof(ICatalogStock), typeof(ReservedProduct)] },
+        { typeof(OrdersModule), [] },
+    };
+
+    [Theory]
+    [MemberData(nameof(Modules))]
+    public void A_module_exposes_only_its_front_door(Type module, Type[] contract)
+    {
+        var exposed = module.Assembly.GetExportedTypes()
             .Where(t => !t.Namespace!.EndsWith(".Migrations", StringComparison.Ordinal));
 
-        exposed.Should().Equal(typeof(CatalogModule));
+        exposed.Should().BeEquivalentTo([module, .. contract]);
     }
 
-    [Fact]
-    public void Domain_does_not_know_about_the_database_or_the_web()
+    [Theory]
+    [MemberData(nameof(Modules))]
+    public void Domain_does_not_know_about_the_database_or_the_web(Type module, Type[] contract)
     {
-        var result = Types.InAssembly(typeof(CatalogModule).Assembly)
-            .That().ResideInNamespace("NextAurora.Catalog.Domain")
+        _ = contract;
+        var root = module.Namespace;
+        var result = Types.InAssembly(module.Assembly)
+            .That().ResideInNamespace($"{root}.Domain")
             .ShouldNot().HaveDependencyOnAny(
-                "Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore", "Npgsql", "Amazon",
-                "NextAurora.Catalog.Data", "NextAurora.Catalog.Features")
+                "Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore", "Npgsql", "Amazon", $"{root}.Data", $"{root}.Features")
             .GetResult();
 
         result.IsSuccessful.Should().BeTrue(because: string.Join(", ", result.FailingTypeNames ?? []));
     }
+
+    [Fact]
+    public void Catalog_does_not_know_about_Orders() =>
+        typeof(CatalogModule).Assembly.GetReferencedAssemblies().Select(a => a.Name).Should().NotContain(typeof(OrdersModule).Assembly.GetName().Name);
 }

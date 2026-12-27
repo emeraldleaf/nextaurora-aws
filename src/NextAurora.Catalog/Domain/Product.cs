@@ -58,6 +58,14 @@ internal sealed class Product
         UpdatedAt = DateTime.UtcNow;
     }
 
+    public void Reserve(int quantity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(quantity, StockQuantity);
+
+        AdjustStock(StockQuantity - quantity);
+    }
+
     public void AdjustStock(int quantity)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(quantity);

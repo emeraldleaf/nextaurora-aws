@@ -8,6 +8,11 @@ variable "bucket_name" {
   type        = string
 }
 
+variable "login_url" {
+  description = "Address of the sign-in pages. The store's pages may send requests there, and nowhere else outside the store."
+  type        = string
+}
+
 variable "api_domain" {
   description = "Host name of the API, without https:// or a path."
   type        = string

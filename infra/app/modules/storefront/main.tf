@@ -76,10 +76,10 @@ resource "aws_cloudfront_response_headers_policy" "this" {
   name = var.name
 
   security_headers_config {
-    # Scripts, styles and data may only come from this site. If somebody ever manages to put their
-    # own script into a page, the browser does not run it.
+    # Scripts and styles may only come from this site. If somebody ever manages to put their own script
+    # into a page, the browser does not run it. Pages may only send data here and to the sign-in pages.
     content_security_policy {
-      content_security_policy = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+      content_security_policy = "default-src 'self'; connect-src 'self' ${var.login_url}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
       override                = true
     }
 
@@ -122,7 +122,7 @@ resource "aws_cloudfront_function" "pages" {
 }
 
 resource "aws_cloudfront_distribution" "this" { # NOSONAR: no access logs, for the reason at CKV_AWS_86.
-  #checkov:skip=CKV_AWS_68:A web firewall costs at least $5 a month. It comes with sign-in, when there is something to guess.
+  #checkov:skip=CKV_AWS_68:A web firewall costs about $7 a month. Until then, API Gateway limits requests, and Cognito slows down guessing and asks for a second step.
   #checkov:skip=CKV2_AWS_47:Log4j is a Java library. This is .NET.
   #checkov:skip=CKV_AWS_86:API Gateway already logs every API request. The rest is public pages, and these logs would hold visitors' IP addresses.
   #checkov:skip=CKV_AWS_174:CloudFront's own certificate does not let us choose. A domain of our own would.
@@ -173,13 +173,15 @@ resource "aws_cloudfront_distribution" "this" { # NOSONAR: no access logs, for t
     }
   }
 
-  # The API is never cached, so stock and prices are always current. API Gateway finds the API by its
-  # host name, which is why every header is passed on except Host.
+  # The API is never cached, so stock and prices are always current, and one customer's orders never
+  # reach another. API Gateway finds the API by its host name, which is why every header is passed on
+  # except Host. That includes Authorization, which holds the token. CloudFront offers either reading
+  # only or all seven methods. API Gateway still refuses what is not one of its routes.
   ordered_cache_behavior {
     path_pattern               = "/api/*"
     target_origin_id           = "api"
     viewer_protocol_policy     = "https-only"
-    allowed_methods            = ["GET", "HEAD"]
+    allowed_methods            = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
     cached_methods             = ["GET", "HEAD"]
     compress                   = true
     cache_policy_id            = local.managed_policies.caching_disabled

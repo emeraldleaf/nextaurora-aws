@@ -40,6 +40,10 @@ mock_resource "aws_cloudfront_function" {
   defaults = { arn = "arn:aws:cloudfront::111122223333:function/mock" }
 }
 
+mock_resource "aws_cognito_user_pool" {
+  defaults = { endpoint = "cognito-idp.us-east-1.amazonaws.com/us-east-1_mock" }
+}
+
 mock_resource "aws_sns_topic" {
   defaults = { arn = "arn:aws:sns:us-east-1:111122223333:mock" }
 }

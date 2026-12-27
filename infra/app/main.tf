@@ -3,6 +3,7 @@
 #   browser -> CloudFront   -> S3 bucket with the pages
 #              (storefront) -> API Gateway -> Lambda function -> PostgreSQL
 #                              (http_api)     (api_function)     (database, in the private network)
+#           -> Cognito, to sign in (sign_in). API Gateway checks the token it hands out.
 #
 # This file only connects the modules to each other. Each folder in ./modules explains its own part.
 # GitHub Actions applies this folder on every push to main. The roles it uses to do that come from
@@ -36,12 +37,15 @@ locals {
   # infra/bootstrap creates it, where CI cannot change it.
   function_boundary_arn = "arn:aws:iam::${var.account_id}:policy/nextaurora-fn-boundary"
 
-  # The routes that exist. Product routes need the database, so they come and go with it.
-  api_routes = concat(["GET /health"], var.database_enabled ? [
-    "GET /api/v1/products",
-    "GET /api/v1/products/{id}",
-    "GET /api/v1/products/search",
-  ] : [])
+  # The routes that exist, and whether each is for signed-in customers only. All but the first need the
+  # database, so they come and go with it.
+  api_routes = merge({ "GET /health" = false }, var.database_enabled ? {
+    "GET /api/v1/products"        = false
+    "GET /api/v1/products/{id}"   = false
+    "GET /api/v1/products/search" = false
+    "GET /api/v1/orders"          = true
+    "PUT /api/v1/orders/{id}"     = true
+  } : {})
 }
 
 # The whole API is one function. API Gateway decides which routes reach it.
@@ -114,11 +118,30 @@ module "http_api" {
   name = "nextaurora"
 
   routes = {
-    for route in local.api_routes : route => {
+    for route, signed_in in local.api_routes : route => {
       function_name = module.api_function.function_name
       invoke_arn    = module.api_function.invoke_arn
+      signed_in     = signed_in
     }
   }
+
+  token_issuer   = module.sign_in.issuer
+  token_audience = module.sign_in.client_id
+}
+
+# Customer accounts and the sign-in pages. Without customers it costs nothing, so it has no switch
+# either, and turning the database off keeps the accounts.
+#
+# This and the two modules around it mention each other: the store must allow the sign-in address, and
+# the sign-in must know the store's. That works because Terraform orders the resources inside the
+# modules and not the modules themselves, and no two resources need each other.
+module "sign_in" {
+  source = "./modules/sign_in"
+
+  name = "nextaurora"
+  # The prefix is shared by everyone in the region. The API's ID is unique, and already public.
+  domain_prefix = "nextaurora-${module.http_api.id}"
+  store_url     = "${module.storefront.url}/"
 }
 
 # The store that visitors see. It costs next to nothing without visitors, so it has no switch: with
@@ -130,6 +153,7 @@ module "storefront" {
   # Bucket names are shared by all of AWS, so the account ID makes this one unique.
   bucket_name = "nextaurora-store-${var.account_id}"
   api_domain  = trimprefix(module.http_api.url, "https://")
+  login_url   = module.sign_in.login_url
 }
 
 # Emails the owner when the API fails. Off until an address is given.
