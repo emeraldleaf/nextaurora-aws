@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'wouter'
 
 import { ApiError } from '@/api/client'
-import { isWorthRepeating, orderOne } from '@/api/orders'
+import { hasUnansweredOrder, isWorthRepeating, orderIdFor, orderOne } from '@/api/orders'
 import type { Product } from '@/api/products'
 import { useCustomer } from '@/customer/customer'
 
@@ -13,7 +13,7 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
   const customer = useCustomer()
   const queryClient = useQueryClient()
   const order = useMutation({
-    mutationFn: (token: string) => orderOne(token, product.id),
+    mutationFn: ({ token, id }: { token: string; id: string }) => orderOne(token, product.id, id),
     retry: isWorthRepeating,
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401 && customer.status === 'signedIn') customer.forget()
@@ -25,7 +25,11 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
     },
   })
 
-  if (customer.status === 'signedOut' && product.isAvailable) {
+  // An order without an answer may have taken the last one, so asking again must stay possible.
+  const canOrder = product.isAvailable || hasUnansweredOrder(product.id)
+  const label = product.isAvailable ? 'Order one' : 'Try order again'
+
+  if (customer.status === 'signedOut' && canOrder) {
     return (
       <button type="button" className={buttonStyle} onClick={customer.signIn}>
         Sign in to order
@@ -36,17 +40,17 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
 
   return (
     <div>
-      {product.isAvailable && (
+      {canOrder && (
         <button
           type="button"
           className={buttonStyle}
-          aria-label={`Order one ${product.name}`}
+          aria-label={`${label} ${product.name}`}
           disabled={order.isPending}
           onClick={() => {
-            order.mutate(customer.token)
+            order.mutate({ token: customer.token, id: orderIdFor(product.id) })
           }}
         >
-          {order.isPending ? 'Ordering…' : 'Order one'}
+          {order.isPending ? 'Ordering…' : label}
         </button>
       )}
       {order.isSuccess && (

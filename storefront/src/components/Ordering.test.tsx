@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
 
+import { orderIdFor, orderOne } from '@/api/orders'
 import { CustomerContext, type Customer } from '@/customer/customer'
 import { server } from '@/test/setup'
 
@@ -42,6 +43,15 @@ function show(customer: Customer, page = <ProductBrowser />) {
     </QueryClientProvider>,
   )
   return userEvent.setup()
+}
+
+/** Holds an answer back until the test opens it. */
+function gate() {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { opened, open: () => { open() } }
 }
 
 beforeEach(() => {
@@ -119,6 +129,76 @@ it('still knows an unanswered order after the page was left', async () => {
   expect(ids).toHaveLength(4)
   expect(new Set(ids).size).toBe(1)
   expect(window.sessionStorage).toHaveLength(0)
+})
+
+it('sends one ID for two clicks, also when the first is answered while the second is on its way', async () => {
+  const ids: unknown[] = []
+  const first = gate()
+  const second = gate()
+  server.use(
+    http.put('/api/v1/orders/:id', async ({ params }) => {
+      const attempt = ids.push(params.id)
+      if (attempt === 1) await first.opened
+      if (attempt === 2) {
+        await second.opened
+        return HttpResponse.error()
+      }
+      return HttpResponse.json(order)
+    }),
+  )
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await waitFor(() => {
+    expect(ids).toHaveLength(1)
+  })
+  cleanup()
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await waitFor(() => {
+    expect(ids).toHaveLength(2)
+  })
+
+  first.open()
+  await waitFor(() => {
+    expect(window.sessionStorage).toHaveLength(0)
+  })
+  second.open()
+  await screen.findByText(/Ordered\./)
+
+  expect(ids).toHaveLength(3)
+  expect(new Set(ids).size).toBe(1)
+})
+
+it('leaves the ID of a newer order alone', async () => {
+  server.use(http.put('/api/v1/orders/:id', () => HttpResponse.json(order)))
+  const newer = orderIdFor('lamp')
+
+  await orderOne('the-token', 'lamp', 'an-older-id')
+
+  expect(orderIdFor('lamp')).toBe(newer)
+})
+
+it('can still ask about an unanswered order that took the last one', async () => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      server.use(http.get('/api/v1/products', () => HttpResponse.json([{ ...lamp, stockQuantity: 0, isAvailable: false }])))
+      return ids.length <= 3 ? HttpResponse.error() : HttpResponse.json(order)
+    }),
+  )
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await screen.findByRole('button', { name: 'Try order again Lamp' })
+
+  // A reload signs the customer out, and they need the way back in.
+  cleanup()
+  show(signedOut)
+  expect(await screen.findByRole('button', { name: 'Sign in to order' })).toBeInTheDocument()
+
+  cleanup()
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Try order again Lamp' }))
+  await screen.findByText(/Ordered\./)
+
+  expect(new Set(ids).size).toBe(1)
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
 it('starts over with a new ID after the store said no', async () => {

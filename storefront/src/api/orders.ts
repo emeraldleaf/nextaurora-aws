@@ -34,17 +34,28 @@ function placeOrder(token: string, id: string, lines: { productId: string; quant
 // again in between, so it cannot live in the button. It is not a secret.
 const key = (productId: string) => `unanswered-order:${productId}`
 
-/** Places an order for one, or repeats the last one for this product if its answer never came. */
-export async function orderOne(token: string, productId: string) {
+export const hasUnansweredOrder = (productId: string) => window.sessionStorage.getItem(key(productId)) !== null
+
+/** The ID to order with: a new one, or the last one for this product if its answer never came. */
+export function orderIdFor(productId: string) {
   const id = window.sessionStorage.getItem(key(productId)) ?? crypto.randomUUID()
   window.sessionStorage.setItem(key(productId), id)
+  return id
+}
+
+/** Places an order for one. Every repeat must pass the same ID, so choose it once per click. */
+export async function orderOne(token: string, productId: string, id: string) {
+  // Another click may have been answered first, and a newer order may have started since.
+  const forget = () => {
+    if (window.sessionStorage.getItem(key(productId)) === id) window.sessionStorage.removeItem(key(productId))
+  }
   try {
     const order = await placeOrder(token, id, [{ productId, quantity: 1 }])
-    window.sessionStorage.removeItem(key(productId))
+    forget()
     return order
   } catch (error) {
     // The store said no, so there is no order with this ID. A 401 or 429 comes before the store.
-    if (error instanceof ApiError && [400, 409].includes(error.status)) window.sessionStorage.removeItem(key(productId))
+    if (error instanceof ApiError && [400, 409].includes(error.status)) forget()
     throw error
   }
 }

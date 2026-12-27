@@ -1134,9 +1134,9 @@
    "repo": "nextaurora-aws",
    "tags": "react,frontend",
    "title": "Keep the ID of an unanswered request outside the component, until there is an answer",
-   "body": "An ID made by the browser makes a request safe to repeat only while the browser remembers it. Component state is gone after a reload, a visit to another page, or a list that is drawn again, and that is what people do when an answer does not come. The next click then makes a new ID and a second order. Forget the ID only on success, or when the server clearly refused.",
-   "symptom": "useState(() => crypto.randomUUID()) or useRef for an idempotency key",
-   "fix": "store the ID in sessionStorage before sending, and remove it on success or on a 400 or 409",
+   "body": "An ID made by the browser makes a request safe to repeat only while the browser remembers it. Component state is gone after a reload, a visit to another page, or a list that is drawn again, and that is what people do when an answer does not come. The next click then makes a new ID and a second order. Choose the ID once per click and hand it to the request, because a retry that looks it up again may find it gone: another attempt was answered first. Forget it only on success or a clear refusal, and only if it is still the same ID. Keep the button while an order is unanswered, even when that order took the last item.",
+   "symptom": "useState(() => crypto.randomUUID()) or useRef for an idempotency key, or a mutationFn that reads or makes the key itself",
+   "fix": "store the ID in sessionStorage before sending, pass it to the mutation as a variable so that retries reuse it, and remove it on success or on a 400 or 409 only if it is still the same ID",
    "aliases": [
     "idempotency key in the browser",
     "ordered twice after a timeout"
@@ -1146,7 +1146,7 @@
     "send an idempotency key from React",
     "retry a failed checkout"
    ],
-   "found_by": "okl review of the orders change; storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26)"
+   "found_by": "okl review of the orders change, then CodeRabbit on pull request 16; storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26)"
   }
  ],
  "edges": []

@@ -129,3 +129,12 @@ it('has no sign-in when the settings cannot be read', async () => {
   server.use(http.get('/config.json', () => HttpResponse.json(config)))
   expect(await loadSignInConfig()).toEqual(config)
 })
+
+it('does not keep the page waiting for settings that never come', async () => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal)
+  const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(20))
+  server.use(http.get('/config.json', () => new Promise<never>(() => undefined)))
+
+  expect(await loadSignInConfig()).toBeNull()
+  expect(limit).toHaveBeenCalledWith(5_000)
+})

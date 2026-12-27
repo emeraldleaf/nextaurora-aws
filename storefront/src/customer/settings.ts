@@ -7,10 +7,10 @@ export interface SignInConfig {
   loginUrl: string
 }
 
-/** Null when it cannot be read. The products still work then. */
+/** Null when it cannot be read. The products still work then, and the page waits for this, so not for long. */
 export async function loadSignInConfig(): Promise<SignInConfig | null> {
   try {
-    const response = await fetch('/config.json')
+    const response = await fetch('/config.json', { signal: AbortSignal.timeout(5_000) })
     return response.ok ? ((await response.json()) as SignInConfig) : null
   } catch {
     return null
