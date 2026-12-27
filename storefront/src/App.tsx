@@ -59,6 +59,9 @@ function Account() {
 export function App() {
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900">
+      <p className="bg-zinc-900 px-6 py-2 text-center text-sm text-white">
+        This is a demo. Orders are not real, nothing is shipped, and no money changes hands.
+      </p>
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 bg-white px-6 py-4">
         {/* Links change the page without loading it again, which would forget the customer. */}
         <Link href="/" className="text-lg font-semibold">
@@ -78,7 +81,6 @@ export function App() {
         </Switch>
       </main>
       <footer className="border-t border-zinc-200 px-6 py-4 text-sm text-zinc-600">
-        A demo store. Nothing here is for sale.{' '}
         <a href="https://github.com/emeraldleaf/nextaurora-aws" className="underline hover:text-zinc-900">
           See how it is built
         </a>

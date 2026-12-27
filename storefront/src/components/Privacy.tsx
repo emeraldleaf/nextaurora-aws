@@ -35,6 +35,10 @@ export function Privacy() {
     <section className="mx-auto max-w-3xl p-6">
       <h1 className="text-2xl font-semibold">Your data</h1>
       <p className="mt-4">
+        This store is a test app, built to show how it works. Nothing is sold or shipped, you never pay, and it never asks for a card
+        or an address. An order here is only a record in a database.
+      </p>
+      <p className="mt-4">
         You can look around without an account. There are no ads, no analytics and no tracking here, so there is no cookie banner
         either.
       </p>

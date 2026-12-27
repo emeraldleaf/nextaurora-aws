@@ -27,6 +27,7 @@ it('shows the products on the front page', () => {
   openStore('/')
 
   expect(screen.getByRole('heading', { name: 'Products' })).toBeInTheDocument()
+  expect(screen.getByText(/this is a demo.*no money changes hands/i)).toBeInTheDocument()
 })
 
 it('tells everyone what it keeps about them, and how to have it deleted', async () => {
@@ -40,6 +41,7 @@ it('tells everyone what it keeps about them, and how to have it deleted', async 
   expect(scroll).toHaveBeenCalledWith(0, 0)
 
   expect(screen.getByRole('heading', { name: 'Your data' })).toBeInTheDocument()
+  expect(screen.getByText(/test app.*you never pay/i)).toBeInTheDocument()
   expect(screen.getByText('Your email address')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'emeraldleaf.dev' })).toHaveAttribute('href', 'https://emeraldleaf.dev/about/')
 })
