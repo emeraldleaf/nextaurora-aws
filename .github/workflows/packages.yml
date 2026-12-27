@@ -1,0 +1,30 @@
+name: packages
+
+# Looks for known weaknesses in the .NET packages. Every build does that too, but in a quiet month
+# nothing builds. GitHub's own alerts watch the store's npm packages and cannot do it for .NET: they
+# do not see the versions in Directory.Packages.props.
+#
+# After 60 days without any activity in the repository, GitHub switches this off. The Actions page
+# then has a button to turn it on again.
+on:
+  schedule:
+    - cron: "17 14 * * 1" # Mondays at 14:17 UTC. GitHub is busiest on the hour, and then starts jobs late.
+  workflow_dispatch: # A button to run it now.
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      # NuGet compares every package with the list of known weaknesses, also the ones that come along
+      # with another. That is only a warning, but this project turns warnings into errors.
+      - run: dotnet restore
