@@ -30,13 +30,13 @@ The first run stopped on a missing permission, `apigateway:TagResource`, which A
 
 AWS starts a new copy of the function when none is running, and its first product request has the most to set up. Measured on AWS with several new copies at once:
 
-| Version | First product request |
-| --- | --- |
-| At first, with 512 MB | 8.1 seconds |
-| Compiled before deploying | 4.8 seconds |
-| And with 1024 MB, which also doubles the processor share | 2.3 seconds |
+| Version | Middle value | Range | New copies |
+| --- | --- | --- | --- |
+| At first, with 512 MB | 8.1 seconds | 8.0 to 8.3 | 5 |
+| Compiled before deploying | 4.8 seconds | 2.8 to 4.9 | 5 |
+| And with 1024 MB, which also doubles the processor share | 2.3 seconds | 2.3 to 2.4 | 4 |
 
-Starting the copy adds about 0.4 seconds. Most of the time went to compiling code, not to the database. [Issue #5](https://github.com/emeraldleaf/nextaurora-aws/issues/5) has every measurement.
+Starting the copy adds about 0.4 seconds. The database query took at most 0.26 seconds of the first version's 8. In a copy of the app on a Mac, three quarters of the request was compiling code, which is why compiling early came first. [Issue #5](https://github.com/emeraldleaf/nextaurora-aws/issues/5) has every measurement.
 
 ## How it works
 
