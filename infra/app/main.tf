@@ -60,6 +60,10 @@ module "api_function" {
   environment = local.database_access.environment
   vpc         = local.database_access.vpc
 
+  # A new copy spends its first product request compiling and setting up, which needs processor time.
+  # Lambda gives processor time in proportion to memory. The app itself uses less than 200 MB.
+  memory_mb = 1024
+
   # Each copy keeps up to two database connections, and the small instance accepts roughly 100.
   # A new account is limited to about 10 copies in all, so this matters once AWS raises that.
   max_concurrency = var.database_enabled ? var.api_max_concurrency : null
