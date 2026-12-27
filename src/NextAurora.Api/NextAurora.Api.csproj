@@ -5,6 +5,16 @@
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
 
+  <!-- Compile before deploying. Otherwise a new copy of the function compiles about 10,000 methods on its
+       first product request, which takes seconds on its small share of a processor. The platform is the
+       one Lambda runs. Left out, .NET would use the building machine's, and Lambda would have to compile
+       everything again. Only dotnet publish sets _IsPublishing, so running and testing stay the same. -->
+  <PropertyGroup Condition="'$(_IsPublishing)' == 'true'">
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <RuntimeIdentifier>linux-arm64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Amazon.Lambda.AspNetCoreServer.Hosting" />
     <PackageReference Include="AWSSDK.SecretsManager" />
