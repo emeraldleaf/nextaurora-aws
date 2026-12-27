@@ -1,7 +1,8 @@
 # The whole application: what runs, what it may touch, and how a request reaches it.
 #
-#   browser -> API Gateway -> Lambda function -> PostgreSQL
-#              (http_api)     (api_function)     (database, inside the private network)
+#   browser -> CloudFront   -> S3 bucket with the pages
+#              (storefront) -> API Gateway -> Lambda function -> PostgreSQL
+#                              (http_api)     (api_function)     (database, in the private network)
 #
 # This file only connects the modules to each other. Each folder in ./modules explains its own part.
 # GitHub Actions applies this folder on every push to main. The roles it uses to do that come from
@@ -118,6 +119,17 @@ module "http_api" {
       invoke_arn    = module.api_function.invoke_arn
     }
   }
+}
+
+# The store that visitors see. It costs next to nothing without visitors, so it has no switch: with
+# the database off, the page still loads and says that it could not get the products.
+module "storefront" {
+  source = "./modules/storefront"
+
+  name = "nextaurora-store"
+  # Bucket names are shared by all of AWS, so the account ID makes this one unique.
+  bucket_name = "nextaurora-store-${var.account_id}"
+  api_domain  = trimprefix(module.http_api.url, "https://")
 }
 
 # Emails the owner when the API fails. Off until an address is given.

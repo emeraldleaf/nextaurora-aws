@@ -34,6 +34,11 @@ run "everything_off" {
     condition     = output.api_url == "https://mock.execute-api.us-east-1.amazonaws.com"
     error_message = "A slash at the end would make the deployment call //health."
   }
+
+  assert {
+    condition     = output.store_url == "https://mock.cloudfront.net"
+    error_message = "The store must stay up with everything else off."
+  }
 }
 
 run "database_on" {

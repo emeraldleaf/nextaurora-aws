@@ -1,6 +1,6 @@
 # NextAurora on AWS
 
-An online store built as a modular monolith: one .NET 10 app on AWS Lambda, behind API Gateway, with PostgreSQL on RDS. Terraform defines the infrastructure and GitHub Actions deploys it. GitHub signs in to AWS with OIDC, so no AWS keys are stored anywhere.
+An online store built as a modular monolith: one .NET 10 app on AWS Lambda, behind API Gateway, with PostgreSQL on RDS. The store's pages are a React app on S3 and CloudFront. Terraform defines the infrastructure and GitHub Actions deploys it. GitHub signs in to AWS with OIDC, so no AWS keys are stored anywhere.
 
 It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora), which runs the same store as five microservices.
 
@@ -10,9 +10,10 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | --- | --- | --- |
 | 1. Foundation | Function, API, logs, CI/CD, `GET /health` | [Live](https://lbcp9gcxo5.execute-api.us-east-2.amazonaws.com/health) |
 | 2. Catalog | List, view, and search products from RDS | Switched on by `database_enabled`. It costs about $29 a month while it is on |
-| 3. Orders | Place an order and reserve stock in one transaction | Planned |
-| 4. Images | Product images on S3 | Planned |
-| 5. Background work | Payment, shipping, and notification from an SQS queue | Planned |
+| 3. Store | Web pages to browse and search the products | Built. Its address is added here after the first deployment |
+| 4. Orders | Customers sign in with MFA and place an order, which reserves stock in one transaction | Planned |
+| 5. Images | Product images on S3 | Planned |
+| 6. Background work | Payment, shipping, and notification from an SQS queue | Planned |
 
 ### First deployment, December 26, 2026
 
@@ -40,7 +41,7 @@ Starting the copy adds about 0.4 seconds. The database query took at most 0.26 s
 
 ## How it works
 
-![Overview. A browser calls API Gateway, which calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
+![Overview. A browser calls CloudFront, which gets the pages from an S3 bucket and sends /api requests to API Gateway. API Gateway calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
 
 To change this picture or the Terraform one, open its file from `docs` at [excalidraw.com](https://excalidraw.com) and export it as an SVG again, with **Embed scene** on. The other diagrams are text in this file.
 
@@ -48,7 +49,9 @@ To change this picture or the Terraform one, open its file from `docs` at [excal
 
 ```mermaid
 flowchart LR
-    browser([Browser]) -->|HTTPS| gateway[API Gateway]
+    browser([Browser]) -->|HTTPS| cdn[CloudFront]
+    cdn -->|pages| bucket[(S3 bucket)]
+    cdn -->|/api| gateway[API Gateway]
     gateway -->|listed routes only| api
 
     subgraph network [Private network, no internet access]
@@ -62,7 +65,9 @@ flowchart LR
     endpoint --> secret[Secrets Manager<br/>database password]
 ```
 
-API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and only `/health` exists.
+The pages and the API share one address, so the browser sees a single site and the API needs no CORS settings. CloudFront keeps copies of the pages, but never of an API answer.
+
+API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and only `/health` exists. The store still opens then, and says that it could not load the products.
 
 ### A deployment
 
@@ -75,7 +80,7 @@ flowchart TB
 
     subgraph main [Push to main: can change AWS]
         direction LR
-        check2[Run the tests<br/>and checks] --> apply[terraform plan<br/>and apply<br/>as ci-apply] --> migrate[Invoke the<br/>migrate function] --> call[Call the API]
+        check2[Run the tests<br/>and checks] --> apply[terraform plan<br/>and apply<br/>as ci-apply] --> migrate[Invoke the<br/>migrate function] --> call[Call the API] --> upload[Upload and open<br/>the store]
     end
 
     pr -->|review and merge| main
@@ -96,7 +101,7 @@ API Gateway does the counting, so the alarm also covers failures the code never 
 
 ### The Terraform
 
-![The Terraform. The bootstrap folder, applied by hand, holds the state bucket, GitHub sign-in, two CI roles and the permissions boundary. The app folder, applied by GitHub Actions, connects five modules: http_api, lambda_function, database, network and alarm. The database and network exist only with database_enabled, and the alarm only with alarm_email.](docs/terraform.excalidraw.svg)
+![The Terraform. The bootstrap folder, applied by hand, holds the state bucket, GitHub sign-in, two CI roles and the permissions boundary. The app folder, applied by GitHub Actions, connects six modules: storefront, http_api, lambda_function, database, network and alarm. The database and network exist only with database_enabled, and the alarm only with alarm_email.](docs/terraform.excalidraw.svg)
 
 There are two folders because a deployment must not be able to change its own permissions. `infra/bootstrap` decides what GitHub Actions may do, so only a person applies it. [IAM policies](#iam-policies) has the details.
 
@@ -107,8 +112,9 @@ There are two folders because a deployment must not be able to change its own pe
 | `src/NextAurora.Api` | The web host. Adds each module, connects to the database, and starts the app, on Lambda or on your machine. Also holds the migrate function |
 | `src/NextAurora.Catalog` | The Catalog module: domain, queries, and its own database schema |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
+| `storefront` | The store's pages: React and TypeScript, with their own tests |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
-| `infra/app` | The API's function, role, and logs, API Gateway, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
+| `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
 
 Each module is its own project with one public class, such as `CatalogModule`. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
@@ -124,6 +130,16 @@ curl "http://localhost:5080/api/v1/products?pageSize=3"
 ```
 
 The app creates its tables and sample products on startup, in Development only.
+
+With the API running, start the store in a second terminal. You need Node.js 22.13 or later in the 22 series, or 24 or later.
+
+```bash
+cd storefront
+npm ci
+npm run dev
+```
+
+It passes `/api` on to the API, as CloudFront does on AWS. `npm test` and `npm run lint` need no API.
 
 `dotnet test` starts its own PostgreSQL container. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. The tests create a separate database there and drop it afterwards.
 
@@ -152,8 +168,10 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | A deployment gives itself more access | It cannot change its own roles, and every function role must carry a [permissions boundary](#iam-policies) |
 | Someone reaches the database | It has no public address, and its firewall only lets the functions in. Storage and connections are encrypted |
 | The database password leaks | AWS creates it and changes it every seven days. It is not in the code, the settings or Terraform's state |
+| Someone changes the store's pages | Only `ci-apply` and the owner can write to their bucket, and only CloudFront can read it |
+| A script that does not belong runs in a page | The browser is told to run scripts from this site only, and never to show the store inside another one |
 | Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
-| A flood of requests | AWS blocks common network attacks at no charge. API Gateway also allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
+| A flood of requests | AWS blocks common network attacks at no charge. CloudFront answers most requests for pages from its own copies. API Gateway allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
 | Failures nobody notices | An alarm sends an email after any 5xx error |
 
 Left out on purpose, and when to add it:
@@ -161,7 +179,7 @@ Left out on purpose, and when to add it:
 | Not here | Why not yet | When |
 | --- | --- | --- |
 | Sign-in and MFA | The catalog is public and read-only, so there is nothing to sign in for | With orders. Amazon Cognito issues the tokens and API Gateway checks them before the function starts. MFA required for administrators, optional for shoppers |
-| A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no accounts or payments to protect. It also cannot attach to this type of API, so it needs CloudFront in front | With sign-in. The API's own address must then refuse requests that skip CloudFront |
+| A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no accounts or payments to protect. It cannot attach to this type of API, but it can attach to CloudFront | With sign-in. The API's own address must then refuse requests that skip CloudFront |
 | Deletion protection and longer backups | The data is a demo that the migrations put back, and the database has an off switch | Before the first real order |
 
 ## IAM policies
@@ -170,6 +188,7 @@ Each role gets only what it needs, and every policy is a file you can read:
 
 - `ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
 - `ci-apply` lists what a deployment changes. Terraform gives the same role the `ci-plan` policy too, so the reads are written once. AWS's policy checker says `apigateway:TagResource` does not exist, but creating the API's stage fails without it.
+- CloudFront gives its settings random IDs, so both roles name them by type and not by name. That is acceptable while this project has only one store.
 - `fn-api` and `fn-migrate` are what each function may do.
 - `fn-boundary` is a permissions boundary: the most any function may ever do, whatever its own policy says. `ci-apply` can only create or change a function role that carries it, and cannot edit or remove it. Without it, a deployment could write itself a role with full access and run code with it.
 
@@ -233,7 +252,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
    The account ID is a secret so that the logs of a public repository hide it. Terraform stops if the credentials belong to any other account.
 
 7. Decide whether you want the database now. It costs about $29 a month and is on by default. To keep it, do the two checks in [Turn the database on](#turn-the-database-on) first. To start without it, set the default of `database_enabled` to `false` in `infra/app/variables.tf`.
-8. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
+8. Commit and push to `main`. The workflow's `terraform apply` step prints `store_url`, the address to open, and `api_url`; `curl` that one with `/health` on the end. The first run takes a few minutes longer, because CloudFront sends its settings around the world.
 
 After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
 
@@ -295,6 +314,6 @@ terraform init -backend-config="bucket=<state_bucket>" -backend-config="region=u
 terraform destroy
 ```
 
-It asks for `account_id`.
+It asks for `account_id`. The store's bucket goes too, with its pages.
 
 Bootstrap can stay; it costs next to nothing. Its bucket has `prevent_destroy` set, so removing it is a deliberate edit.

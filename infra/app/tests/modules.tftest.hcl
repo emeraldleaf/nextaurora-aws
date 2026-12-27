@@ -97,3 +97,42 @@ run "alarm_reaches_the_owner" {
     error_message = "The address is not subscribed to the alarm."
   }
 }
+
+run "store_is_private_behind_cloudfront" {
+  module {
+    source = "./modules/storefront"
+  }
+
+  variables {
+    name        = "sample"
+    bucket_name = "sample"
+    api_domain  = "abc123.execute-api.us-east-1.amazonaws.com"
+  }
+
+  assert {
+    condition = alltrue([
+      aws_s3_bucket_public_access_block.this.block_public_acls,
+      aws_s3_bucket_public_access_block.this.block_public_policy,
+      aws_s3_bucket_public_access_block.this.ignore_public_acls,
+      aws_s3_bucket_public_access_block.this.restrict_public_buckets,
+    ])
+    error_message = "The bucket must refuse public access in every way."
+  }
+
+  assert {
+    condition = (
+      one(data.aws_iam_policy_document.bucket.statement).actions == toset(["s3:GetObject"]) &&
+      one(one(data.aws_iam_policy_document.bucket.statement).condition).values == tolist([aws_cloudfront_distribution.this.arn])
+    )
+    error_message = "Only this distribution may read the bucket, and it may only read."
+  }
+
+  assert {
+    condition = (
+      aws_cloudfront_distribution.this.ordered_cache_behavior[0].path_pattern == "/api/*" &&
+      aws_cloudfront_distribution.this.ordered_cache_behavior[0].target_origin_id == "api" &&
+      aws_cloudfront_distribution.this.ordered_cache_behavior[0].cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+    )
+    error_message = "API requests must reach the API, and must not be cached."
+  }
+}

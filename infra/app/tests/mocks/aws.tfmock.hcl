@@ -22,6 +22,20 @@ mock_resource "aws_apigatewayv2_stage" {
   defaults = { invoke_url = "https://mock.execute-api.us-east-1.amazonaws.com/" }
 }
 
+mock_resource "aws_s3_bucket" {
+  defaults = {
+    arn                         = "arn:aws:s3:::mock"
+    bucket_regional_domain_name = "mock.s3.us-east-1.amazonaws.com"
+  }
+}
+
+mock_resource "aws_cloudfront_distribution" {
+  defaults = {
+    arn         = "arn:aws:cloudfront::111122223333:distribution/MOCK"
+    domain_name = "mock.cloudfront.net"
+  }
+}
+
 mock_resource "aws_sns_topic" {
   defaults = { arn = "arn:aws:sns:us-east-1:111122223333:mock" }
 }

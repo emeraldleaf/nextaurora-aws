@@ -1,3 +1,13 @@
+output "store_url" {
+  description = "Public address of the store."
+  value       = module.storefront.url
+}
+
+output "store_bucket" {
+  description = "Where the deployment uploads the store's pages."
+  value       = module.storefront.bucket
+}
+
 output "api_url" {
   description = "Public address of the API. Add /health to try it."
   value       = module.http_api.url

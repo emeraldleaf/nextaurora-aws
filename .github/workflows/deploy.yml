@@ -38,6 +38,25 @@ jobs:
           name: api
           path: artifacts/api
           if-no-files-found: error
+      # The store is in this job, not one of its own, because GitHub lets main accept only commits
+      # that passed "build". A new job would first have to be added to that rule.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+      # Packages may ask to run a script when they are installed. None here needs to.
+      - run: npm ci --ignore-scripts
+        working-directory: storefront
+      - run: npm run lint
+        working-directory: storefront
+      - run: npm test
+        working-directory: storefront
+      - run: npm run build
+        working-directory: storefront
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store
+          path: storefront/dist
+          if-no-files-found: error
 
   # Checks the Terraform without an AWS account, so it also runs for pull requests from forks.
   infra:
@@ -124,6 +143,10 @@ jobs:
         with:
           name: api
           path: artifacts/api
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: store
+          path: artifacts/store
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
@@ -163,5 +186,28 @@ jobs:
           get() { curl --fail --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors "$url$1"; }
           get /health
           if [ -n "$(terraform output -raw migrate_function)" ]; then
+            get "/api/v1/products?pageSize=1" | jq --exit-status 'length == 1'
+          fi
+      # The build puts a hash of the content in the names under assets, so browsers may keep those
+      # for a year. index.html names the current ones, so it goes last and is checked every time.
+      # Old files stay, for visitors who opened the page just before.
+      - name: Upload the store
+        working-directory: artifacts/store
+        run: |
+          set -euo pipefail
+          bucket="s3://$(terraform -chdir="$GITHUB_WORKSPACE/infra/app" output -raw store_bucket)"
+          aws s3 cp assets "$bucket/assets" --recursive --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp . "$bucket" --recursive --exclude "assets/*" --exclude index.html --cache-control no-cache
+          aws s3 cp index.html "$bucket/index.html" --cache-control no-cache
+      # Asks for the pages the way a visitor does, and compares them with what was just built.
+      - name: Open the store
+        run: |
+          set -euo pipefail
+          url=$(terraform output -raw store_url)
+          get() { curl --fail --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors "$url$1"; }
+          cd ../../artifacts/store
+          get / | cmp - index.html
+          for file in assets/*; do get "/$file" | cmp - "$file"; done
+          if [ -n "$(terraform -chdir="$GITHUB_WORKSPACE/infra/app" output -raw migrate_function)" ]; then
             get "/api/v1/products?pageSize=1" | jq --exit-status 'length == 1'
           fi
