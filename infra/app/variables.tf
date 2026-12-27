@@ -7,7 +7,7 @@ variable "region" {
 variable "database_enabled" {
   description = "Creates the network, the database, the Secrets Manager endpoint, the migrate function and the product routes, about $29 a month. Turning it off deletes them, and the data."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "api_max_concurrency" {

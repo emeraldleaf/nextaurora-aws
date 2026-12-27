@@ -9,7 +9,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | Step | What it adds | State |
 | --- | --- | --- |
 | 1. Foundation | Function, API, logs, CI/CD, `GET /health` | [Live](https://lbcp9gcxo5.execute-api.us-east-2.amazonaws.com/health) |
-| 2. Catalog | List, view, and search products from RDS | Switched on by `database_enabled`. It costs about $29 a month while it is on |
+| 2. Catalog | List, view, and search products from RDS | Works on AWS. Off by default to save about $29 a month: `database_enabled` switches it on |
 | 3. Orders | Place an order and reserve stock in one transaction | Planned |
 | 4. Images | Product images on S3 | Planned |
 | 5. Background work | Payment, shipping, and notification from an SQS queue | Planned |
@@ -232,7 +232,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
 
    The account ID is a secret so that the logs of a public repository hide it. Terraform stops if the credentials belong to any other account.
 
-7. Decide whether you want the database now. It costs about $29 a month and is on by default. To keep it, do the two checks in [Turn the database on](#turn-the-database-on) first. To start without it, set the default of `database_enabled` to `false` in `infra/app/variables.tf`.
+7. Decide whether you want the database now. It costs about $29 a month and is off by default. To include it, follow [Turn the database on](#turn-the-database-on) first.
 8. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
 
 After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
@@ -251,7 +251,7 @@ You then get an email when the API returns a 5xx error, at most one until a five
 
 ## Turn the database on
 
-The network, database, and Secrets Manager endpoint cost about $29 a month, so `database_enabled` can switch them off.
+The network, database, and Secrets Manager endpoint cost about $29 a month, so they are off by default.
 
 1. Leave the network interface permissions in `fn-api` in place when the database is off again: Lambda uses them to detach.
 2. Check that your region offers the instance. An empty list means it does not.
