@@ -334,7 +334,7 @@ dotnet test
 cd storefront && npm ci && npm test && npm run lint
 ```
 
-The .NET tests start their own PostgreSQL container and remove it afterwards, here and in CI, so they never touch your local data. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example to `Host=localhost;Port=5433;Username=postgres;Password=postgres` for the one above. The tests create a separate database there and drop it afterwards. The store's tests need neither the API nor Docker.
+The .NET tests start their own PostgreSQL container and remove it afterwards, here and in CI, so they never touch your local data. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. It has to check passwords, which the local one above does not, because one test changes a password while the app is running. The tests create a separate database there and drop it afterwards. The store's tests need neither the API nor Docker.
 
 ## Check the infrastructure
 
