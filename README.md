@@ -28,6 +28,10 @@ The first run stopped on a missing permission, `apigateway:TagResource`, which A
 
 ## How it works
 
+![Overview. A browser calls API Gateway, which calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
+
+To change this picture, open `docs/overview.excalidraw.svg` at [excalidraw.com](https://excalidraw.com) and export it as an SVG again, with **Embed scene** on. The diagrams below are text in this file.
+
 ### A request
 
 ```mermaid
