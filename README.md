@@ -380,6 +380,7 @@ Left out on purpose, and when to add it:
 | Not here | Why not yet | When |
 | --- | --- | --- |
 | A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no payments to protect. Cognito already slows down guessing. It cannot attach to this type of API, but it can attach to CloudFront and to Cognito | Before the first real customer. The API's own address must then refuse requests that skip CloudFront |
+| A limit on how much one customer can buy | An order holds up to 100 of each product, but a customer can place as many orders as they like. Without payments, one person can take all the stock and make a product look sold out to everyone. A simple cap would not stop somebody with a second account | With payments. An order that is not paid within a few minutes then gives its stock back |
 | Sending email through Amazon SES | Cognito's own sender is free but stops at 50 emails a day. Sign-up is open to all, so somebody could use those up, and new customers would then get no code | Before the first real customer |
 | A sign-in that survives a reload for more than an hour | It needs a server that holds the tokens. See [Signing in and ordering](#signing-in-and-ordering) | When it bothers customers |
 | Administrators | Nobody manages products in the store yet | With the first page for them |
