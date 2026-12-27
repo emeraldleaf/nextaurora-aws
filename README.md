@@ -294,9 +294,9 @@ Measured on December 27, 2026, without the generated migrations, the tests run 8
 
 | Limit | Value | What happens above it |
 | --- | --- | --- |
-| Requests to the API, for all customers together | 5 a second, and 10 at once | API Gateway answers 429 and the app never starts. The store tries an order again with the same ID |
-| Copies of the function | 10, the limit of a new AWS project. A copy handles one request at a time | AWS refuses to start more, and the caller gets an error |
-| Database connections | 2 for each copy, so 20 | The function's limit is reached first |
+| Requests to the API, for all customers together | 5 a second, after a burst of up to 10 | API Gateway may answer 429, and those requests never reach the app. AWS does not promise an exact cut-off. The store tries an order again with the same ID |
+| Copies of the function | 10 today, which is this AWS project's quota and not a limit of ours. A copy handles one request at a time | AWS refuses to start more, and the caller gets an error |
+| Database connections | 2 for each copy, so 20 with today's quota | With today's quota, there are never more copies than the database can serve. If AWS raises it, set `api_max_concurrency` |
 
 The first limit is low on purpose, to keep a flood of requests from costing money. It is a setting. At 30 milliseconds a request, ten copies could answer about 300 a second, but that is arithmetic: nobody has put a load on the live store to find out. What the tests do prove is that a crowd cannot make it wrong. Customers racing for the last item, repeated clicks and dead connections never sell an item twice.
 
