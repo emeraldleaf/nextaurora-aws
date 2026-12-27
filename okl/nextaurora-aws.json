@@ -166,6 +166,26 @@
     "turn off TreatWarningsAsErrors or NuGetAudit"
    ],
    "found_by": "The repository's dependency graph export and a trial restore with Newtonsoft.Json 12.0.1 (2026-12-27)"
+  },
+  {
+   "key": "limit_per_customer_after_the_lock",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,security,concurrency",
+   "title": "A customer can have 5 of each product in their open orders, counted after the product rows are locked",
+   "body": "why: there are no payments, so one customer could reserve all the stock and make a product look sold out (OWASP API6, unrestricted access to a sensitive business flow). A limit per order does not help when orders are unlimited, so PlaceOrder adds up the customer's orders that are not cancelled. The count must come after ReserveAsync: its FOR UPDATE makes a second order for the same product wait, and under read committed the count then sees the first. Counting before it lets orders sent together all pass. The check for an earlier copy of the order stays before the limit, so a retry at the limit still gets its order. Left open: several accounts. Payments and an expiry for unpaid orders are the real fix.",
+   "aliases": [
+    "purchase limit",
+    "inventory hoarding",
+    "OWASP API6"
+   ],
+   "triggers": [
+    "limit how much a customer can order",
+    "add payments",
+    "move a check in PlaceOrder before the stock is reserved"
+   ],
+   "found_by": "Security review of the order endpoints; One_customer_cannot_take_everything and Many_orders_at_once_do_not_get_around_the_limit in tests/NextAurora.Tests/OrderEndpointTests.cs (2026-12-27)"
   }
  ],
  "edges": []

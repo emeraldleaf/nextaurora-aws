@@ -279,7 +279,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 
 | Kind | What it proves | Tests |
 | --- | --- | --- |
-| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order | 38 |
+| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything | 40 |
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
@@ -372,6 +372,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Someone uses a customer's token | It works for 15 minutes at most, and stays in the page's memory. It can call this API and read the customer's own email address, but cannot change the account |
 | A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. A test signs in as two customers to prove it |
 | Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
+| One customer takes all the stock | A customer can have 5 of each product at most, counting all orders they have not cancelled. The count happens while the product is locked, so many orders at once do not get around it. Somebody with several accounts still can, until there are payments |
 | A package turns out to have a known weakness | The .NET build stops, and a check every Monday finds it when nobody is building. GitHub alerts the owner about the store's packages |
 | A flood of requests | AWS blocks common network attacks at no charge. CloudFront answers most requests for pages from its own copies. API Gateway allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
 | Failures nobody notices | An alarm sends an email after any 5xx error |
@@ -381,7 +382,6 @@ Left out on purpose, and when to add it:
 | Not here | Why not yet | When |
 | --- | --- | --- |
 | A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no payments to protect. Cognito already slows down guessing. It cannot attach to this type of API, but it can attach to CloudFront and to Cognito | Before the first real customer. The API's own address must then refuse requests that skip CloudFront |
-| A limit on how much one customer can buy | An order holds up to 100 of each product, but a customer can place as many orders as they like. Without payments, one person can take all the stock and make a product look sold out to everyone. A simple cap would not stop somebody with a second account | With payments. An order that is not paid within a few minutes then gives its stock back |
 | Sending email through Amazon SES | Cognito's own sender is free but stops at 50 emails a day. Sign-up is open to all, so somebody could use those up, and new customers would then get no code | Before the first real customer |
 | A sign-in that survives a reload for more than an hour | It needs a server that holds the tokens. See [Signing in and ordering](#signing-in-and-ordering) | When it bothers customers |
 | Administrators | Nobody manages products in the store yet | With the first page for them |

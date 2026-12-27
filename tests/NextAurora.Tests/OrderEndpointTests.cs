@@ -85,13 +85,51 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
     }
 
     [Fact]
+    public async Task One_customer_cannot_take_everything()
+    {
+        const int limit = PlaceOrderRequest.MaxPerCustomer;
+        var product = await store.AddProductAsync("Popular", stock: 20);
+        var other = await store.AddProductAsync("Something else", stock: 20);
+        var id = Guid.NewGuid();
+        await ReadAsync(await PlaceAsync(id, (product, limit - 1)));
+        await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
+
+        var refused = await PlaceAsync(Guid.NewGuid(), (other, 1), (product, 1));
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("Popular");
+        (await store.GetStockAsync(product.Id)).Should().Be(20 - limit);
+        (await store.GetStockAsync(other.Id)).Should().Be(20);
+
+        // A repeated click still gets its order. Other products and other customers are not affected.
+        await ReadAsync(await PlaceAsync(id, (product, limit - 1)));
+        await ReadAsync(await PlaceAsync(Guid.NewGuid(), (other, 1)));
+        await ReadAsync(await SendAsync(NewCustomer(), Guid.NewGuid(), [new(product.Id, limit)]));
+
+        // Cancelling makes room again.
+        await ReadAsync(await CancelAsync(_customer, id));
+        await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, limit - 1)));
+    }
+
+    [Fact]
+    public async Task Many_orders_at_once_do_not_get_around_the_limit()
+    {
+        var product = await store.AddProductAsync("Grabbed", stock: 20);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => PlaceAsync(Guid.NewGuid(), (product, 1))));
+
+        answers.Count(a => a.StatusCode == HttpStatusCode.OK).Should().Be(PlaceOrderRequest.MaxPerCustomer);
+        (await store.GetStockAsync(product.Id)).Should().Be(20 - PlaceOrderRequest.MaxPerCustomer);
+    }
+
+    [Fact]
     public async Task Orders_for_the_same_products_in_another_order_do_not_block_each_other()
     {
         var a = await store.AddProductAsync("First", stock: 100);
         var b = await store.AddProductAsync("Second", stock: 100);
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(i =>
-            i % 2 == 0 ? PlaceAsync(Guid.NewGuid(), (a, 1), (b, 1)) : PlaceAsync(Guid.NewGuid(), (b, 1), (a, 1))));
+            SendAsync(NewCustomer(), Guid.NewGuid(), i % 2 == 0 ? [new(a.Id, 1), new(b.Id, 1)] : [new(b.Id, 1), new(a.Id, 1)])));
 
         answers.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
         (await store.GetStockAsync(a.Id)).Should().Be(80);
@@ -242,7 +280,7 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
             new([]),
             new([null]),
             new([one with { Quantity = 0 }]),
-            new([one with { Quantity = PlaceOrderRequest.MaxQuantity + 1 }]),
+            new([one with { Quantity = PlaceOrderRequest.MaxPerCustomer + 1 }]),
             new([one, one]),
             new([.. Enumerable.Range(0, PlaceOrderRequest.MaxLines + 1).Select(_ => new PlaceOrderLine(Guid.NewGuid(), 1))]),
         ];
@@ -334,16 +372,16 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
     {
         var a = await store.AddProductAsync("Coming", stock: 50);
         var b = await store.AddProductAsync("Going", stock: 50);
-        var ids = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).ToArray();
-        foreach (var id in ids)
+        var orders = Enumerable.Range(0, 10).Select(_ => (Id: Guid.NewGuid(), Customer: NewCustomer())).ToArray();
+        foreach (var (id, customer) in orders)
         {
-            await ReadAsync(await PlaceAsync(id, (a, 1), (b, 1)));
+            await ReadAsync(await SendAsync(customer, id, [new(a.Id, 1), new(b.Id, 1)]));
         }
 
-        var answers = await Task.WhenAll(ids.SelectMany(id => new[]
+        var answers = await Task.WhenAll(orders.SelectMany(o => new[]
         {
-            CancelAsync(_customer, id),
-            PlaceAsync(Guid.NewGuid(), (b, 1), (a, 1)),
+            CancelAsync(o.Customer, o.Id),
+            SendAsync(o.Customer, Guid.NewGuid(), [new(b.Id, 1), new(a.Id, 1)]),
         }));
 
         answers.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);

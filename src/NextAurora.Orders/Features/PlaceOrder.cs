@@ -11,14 +11,19 @@ namespace NextAurora.Orders.Features;
 internal sealed record PlaceOrderRequest(IReadOnlyList<PlaceOrderLine?>? Lines)
 {
     public const int MaxLines = 20;
-    public const int MaxQuantity = 100;
+
+    /// <summary>
+    /// How many of one product a customer can have in all their open orders together. There are no
+    /// payments yet, so without a limit one customer could take everything.
+    /// </summary>
+    public const int MaxPerCustomer = 5;
 
     /// <summary>Says why the order cannot be placed as it was sent, or returns null if it can.</summary>
     public string? FindProblem() => Lines switch
     {
         null or { Count: 0 } => "An order needs at least one product.",
         { Count: > MaxLines } => $"An order is limited to {MaxLines} products.",
-        _ when Lines.Any(l => l is null or { Quantity: < 1 or > MaxQuantity }) => $"Order between 1 and {MaxQuantity} of each product.",
+        _ when Lines.Any(l => l is null or { Quantity: < 1 or > MaxPerCustomer }) => $"Order between 1 and {MaxPerCustomer} of each product.",
         _ when Lines.DistinctBy(l => l!.ProductId).Count() != Lines.Count => "List each product once.",
         _ => null,
     };
@@ -73,6 +78,11 @@ internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock s
             return new(null, "An order can only hold products with prices in the same currency.");
         }
 
+        if (await FindOverLimitAsync(customerId, products, ct) is { } tooMany)
+        {
+            return new(null, $"You can have {PlaceOrderRequest.MaxPerCustomer} of {tooMany.Name} at most, counting all your open orders.");
+        }
+
         var order = Order.Place(id, customerId, products[0].Currency,
             [.. products.Select(p => new OrderLine(p.Id, p.Name, p.Quantity, p.Price))]);
         context.Add(order);
@@ -89,6 +99,22 @@ internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock s
 
         await transaction.CommitAsync(ct);
         return new(OrderDto.From(order));
+    }
+
+    // Call this only after the stock is reserved. Another order for the same product then waits for this
+    // one to finish, so two orders at the same moment cannot both fit under the limit.
+    private async Task<ReservedProduct?> FindOverLimitAsync(string customerId, IReadOnlyList<ReservedProduct> products, CancellationToken ct)
+    {
+        var ids = products.Select(p => p.Id).ToArray();
+        var alreadyOrdered = await context.Orders
+            .Where(o => o.CustomerId == customerId && o.CancelledAt == null)
+            .SelectMany(o => o.Lines)
+            .Where(l => ids.Contains(l.ProductId))
+            .GroupBy(l => l.ProductId)
+            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(l => l.Quantity) })
+            .ToDictionaryAsync(g => g.ProductId, g => g.Quantity, ct);
+
+        return products.FirstOrDefault(p => alreadyOrdered.GetValueOrDefault(p.Id) + p.Quantity > PlaceOrderRequest.MaxPerCustomer);
     }
 
     private static PlaceOrderResult IdIsTaken => new(null, "Another order already has this ID.");
