@@ -137,7 +137,7 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
 
    The account ID is a secret so that the logs of a public repository hide it. Terraform stops if the credentials belong to any other account.
 
-7. Decide whether you want the database now. It costs about $29 a month and is on by default; to start without it, set the default of `database_enabled` to `false` in `infra/app/variables.tf`.
+7. Decide whether you want the database now. It costs about $29 a month and is on by default. To keep it, do the two checks in [Turn the database on](#turn-the-database-on) first. To start without it, set the default of `database_enabled` to `false` in `infra/app/variables.tf`.
 8. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
 
 After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
