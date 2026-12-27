@@ -15,7 +15,7 @@ However many copies of the app run at once, the last item is sold once.
 [![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](infra/app/modules/database)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**[Open the live store](https://d38yluonbynlm6.cloudfront.net)** · [How it works](#how-it-works) · [Tests](#how-it-is-tested) · [Security](#security) · [Run it locally](#run-it-locally) · [Deploy your own](#first-deployment)
+**[Open the live store](https://d38yluonbynlm6.cloudfront.net)** · [Read the story](https://emeraldleaf.dev/projects/nextaurora-aws/) · [How it works](#how-it-works) · [Tests](#how-it-is-tested) · [Security](#security) · [Run it locally](#run-it-locally) · [Deploy your own](#first-deployment)
 
 </div>
 
