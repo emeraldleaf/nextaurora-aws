@@ -12,6 +12,8 @@ export default defineConfig({
   server: {
     // On AWS, CloudFront sends /api to the API. This does the same on your machine.
     proxy: { '/api': 'http://localhost:5080' },
+    // Stop when port 5173 is taken. By default, Vite moves to another one, and VS Code would open the wrong page.
+    strictPort: true,
   },
   test: {
     environment: 'jsdom',
