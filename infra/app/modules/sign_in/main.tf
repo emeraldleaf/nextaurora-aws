@@ -32,9 +32,9 @@ resource "aws_cognito_user_pool" "this" {
   }
 
   # A second step for everyone: a code from an authenticator app. "ON" also makes the sign-in page show
-  # new customers how to set it up. With "OPTIONAL" we would have to build that page ourselves. AWS says
-  # that somebody's very first sign-in may count the emailed code as the second step instead. There are
-  # no codes by text message, which can be intercepted and cost money.
+  # new customers how to set it up. With "OPTIONAL" we would have to build that page ourselves. Somebody
+  # who leaves at that point has an account already. The next time, they sign in with their password, and
+  # the setup is shown again. There are no codes by text message, which can be intercepted and cost money.
   mfa_configuration = "ON"
 
   software_token_mfa_configuration {

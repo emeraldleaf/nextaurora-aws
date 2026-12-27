@@ -136,7 +136,7 @@ sequenceDiagram
 
 - **The function never checks a token itself.** API Gateway does that first, with Cognito's public keys, so a bad request costs almost nothing. The function has no internet access, so it could not fetch those keys. Only API Gateway may call it, and it answers 401 when there is no customer.
 - **A token lasts 15 minutes, but the customer stays signed in.** API Gateway cannot cancel a token, so a short life limits what a stolen one can do. The page renews it a minute before it runs out, for up to 8 hours after signing in. If that fails, as on a laptop that has just woken up without a network, the next request renews it first.
-- **Tokens stay in the page's memory**, not in browser storage, where any script that gets into the page could read them. A reload therefore signs the customer out of the store. Cognito remembers them for an hour, so signing in again takes one click. Keeping them signed in across reloads needs a server that holds the tokens and gives the browser a cookie. That is the better choice for a real shop, and one more thing to run.
+- **Tokens stay in the page's memory**, not in browser storage, where any script that gets into the page could read them. A reload loses them. Cognito remembers the customer for an hour after they signed in, so the page then asks it for new ones, and nobody has to click. After that hour, a reload means signing in again. A server that holds the tokens and gives the browser a cookie would do without this trip to Cognito. That is the better choice for a real shop, and one more thing to run.
 - **The browser makes up the order's ID.** A double click or a retry sends the same ID, and gets the first order back. The browser keeps the ID until there is an answer, so this also holds after a reload.
 - **The function looks for an earlier copy only after it has the lock.** If two copies arrive together and both look first, both find nothing. Behind the lock, the second one waits and then finds the first one's order.
 - **Orders and stock change together.** Orders asks Catalog to reserve or return stock through one public interface, `ICatalogStock`, inside its own database transaction. Catalog locks the product rows, so two customers cannot both get the last item. Prices and names come from the database, never from the request.
@@ -211,7 +211,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
-| Store | What a customer sees and clicks, including a retry after no answer and a token that ran out | 45 |
+| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, and a reload | 48 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 18 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
@@ -272,7 +272,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Someone changes the store's pages | Only `ci-apply` and the owner can write to their bucket, and only CloudFront can read it |
 | A script that does not belong runs in a page | The browser is told to run scripts from this site only, and never to show the store inside another one |
 | Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
-| Someone guesses or steals a password | Everyone needs a second step from an authenticator app. AWS says that a new customer's first sign-in may count the emailed code as that step, and that the app is needed every time after it. Cognito makes each wrong guess wait longer, up to about 15 minutes, and a failed sign-in does not say whether the address has an account. Signing up does. Our code never sees a password |
+| Someone guesses or steals a password | Everyone needs a second step from an authenticator app. New customers set it up right after they confirm their email address, and cannot get in before they do. Cognito makes each wrong guess wait longer, up to about 15 minutes, and a failed sign-in does not say whether the address has an account. Signing up does. Our code never sees a password |
 | Someone uses a customer's token | It works for 15 minutes at most, and stays in the page's memory. It can call this API and read the customer's own email address, but cannot change the account |
 | A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. A test signs in as two customers to prove it |
 | Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
@@ -285,7 +285,7 @@ Left out on purpose, and when to add it:
 | --- | --- | --- |
 | A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no payments to protect. Cognito already slows down guessing. It cannot attach to this type of API, but it can attach to CloudFront and to Cognito | Before the first real customer. The API's own address must then refuse requests that skip CloudFront |
 | Sending email through Amazon SES | Cognito's own sender is free but stops at 50 emails a day. Sign-up is open to all, so somebody could use those up, and new customers would then get no code | Before the first real customer |
-| A sign-in that survives a reload | It needs a server that holds the tokens. See [Signing in and ordering](#signing-in-and-ordering) | When it bothers customers |
+| A sign-in that survives a reload for more than an hour | It needs a server that holds the tokens. See [Signing in and ordering](#signing-in-and-ordering) | When it bothers customers |
 | Administrators | Nobody manages products in the store yet | With the first page for them |
 | Deletion protection and longer backups | The products are a demo that a new database starts with again, the orders are for show, and the database has an off switch | Before the first real customer, for the accounts and the database |
 

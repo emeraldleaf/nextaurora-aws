@@ -982,7 +982,7 @@
    "repo": "nextaurora-aws",
    "tags": "aws,security",
    "title": "Cognito's hosted pages set up an authenticator app only when MFA is required, not when it is optional",
-   "body": "With mfa_configuration ON, managed login shows each new user a QR code and checks the first code. With OPTIONAL it does not offer that, so the app has to build its own setup page. Somebody who loses the phone needs an administrator: AdminDeleteSoftwareToken makes the next sign-in ask them to set up a new one. The same AWS page says that a new user's very first sign-in can return tokens before any app is set up, with the emailed code as the second factor. Do not promise an authenticator code on the first sign-in without testing it.",
+   "body": "With mfa_configuration ON, managed login shows each new user a QR code and checks the first code. With OPTIONAL it does not offer that, so the app has to build its own setup page. Somebody who loses the phone needs an administrator: AdminDeleteSoftwareToken makes the next sign-in ask them to set up a new one. The same AWS page says that a new user's very first sign-in can return tokens before any app is set up, with the emailed code as the second factor. On managed login with only TOTP that did not happen: the setup page came right after the email was confirmed, and nobody got in without it. Somebody who leaves there already has an account, so signing up again is refused. Signing in with the password shows the setup again.",
    "symptom": "MFA is optional and no user ever turns it on, because no page offers it",
    "fix": "set mfa_configuration = \"ON\" with software_token_mfa_configuration, or build a setup page; write down how to reset a lost device",
    "aliases": [
@@ -995,7 +995,7 @@
     "choose optional or required MFA",
     "a customer lost their authenticator app"
    ],
-   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa.html and user-pool-settings-mfa-totp.html (read 2026-12-26)"
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa.html and user-pool-settings-mfa-totp.html (read 2026-12-26); a real account on this store and its CloudTrail events (2026-12-27)"
   },
   {
    "key": "cognito_default_email_limit",
@@ -1273,6 +1273,29 @@
     "customers are signed out when their laptop wakes up"
    ],
    "found_by": "oidc-client-ts 3.5.0, SilentRenewService and OidcClientSettingsStore, and the store in Chromium with the token request blocked at renewal (2026-12-27)"
+  },
+  {
+   "key": "cognito_prompt_none_after_reload",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,react,security",
+   "title": "Tokens in memory do not mean a click after every reload: Cognito's prompt=none signs a remembered customer in again",
+   "body": "Managed login sets a cookie that lasts one hour from the last real sign-in, and using it does not make it last longer. GET /oauth2/authorize with prompt=none answers with a code while that cookie counts, and with error=login_required when it does not, without showing a page either way. It works on managed login only, not on the classic hosted UI. It must be a page load, because browsers block another site's cookie in a hidden frame. More than an hour needs session tracking, which needs the Essentials plan or higher.",
+   "symptom": "a single-page app keeps its tokens in memory, and every reload shows a Sign in button that then signs in without asking for anything",
+   "fix": "keep a mark in sessionStorage, not a token, while somebody is signed in; on load, remove the mark and redirect with prompt=none and location.replace; treat login_required as signed out, not as an error; remove the mark on sign-out",
+   "aliases": [
+    "silent authentication",
+    "login_required",
+    "signed out after refresh",
+    "session tracking"
+   ],
+   "triggers": [
+    "keep a customer signed in after a page reload",
+    "choose between localStorage and memory for tokens",
+    "why do I have to click sign in again after a refresh"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html, cognito-set-up-sign-in-surface.html and managing-user-sessions.html, and a request without a session to this store's own sign-in domain (2026-12-27)"
   }
  ],
  "edges": []

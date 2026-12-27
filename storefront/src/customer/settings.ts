@@ -34,9 +34,8 @@ export function oidcSettings({ clientId, issuer, loginUrl }: SignInConfig): User
       authorization_endpoint: `${loginUrl}/oauth2/authorize`,
       token_endpoint: `${loginUrl}/oauth2/token`,
     },
-    // Tokens stay in memory. Browser storage can be read by any script that gets into the page. The
-    // price is that a reload signs the customer out here. Cognito remembers them for an hour, so
-    // signing in again is then one click.
+    // Tokens stay in memory. Browser storage can be read by any script that gets into the page. A
+    // reload loses them. Cognito remembers the customer for an hour, so the page then asks it for new ones.
     userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
     // What has to survive the trip to the sign-in page: random values that work once, and no token.
     stateStore: new WebStorageStateStore({ store: window.sessionStorage }),

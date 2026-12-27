@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { OidcClient } from 'oidc-client-ts'
+import { OidcClient, UserManager } from 'oidc-client-ts'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { App } from '@/App'
@@ -260,4 +260,53 @@ it('asks the customer to sign in again when Cognito refuses to renew', async () 
 
   expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
   expect(screen.queryByText('ada@example.com')).not.toBeInTheDocument()
+})
+
+/** Loads the page again. The browser cannot really leave a test, so this returns where it would have gone. */
+function reload() {
+  cleanup()
+  const goTo = vi.spyOn(UserManager.prototype, 'signinRedirect').mockResolvedValue()
+  openStore()
+  return goTo
+}
+
+it('asks Cognito for the customer after a reload, without showing a page', async () => {
+  await openOrders()
+
+  const goTo = reload()
+
+  expect(goTo).toHaveBeenCalledExactlyOnceWith({ prompt: 'none', state: '/orders', redirectMethod: 'replace' })
+  expect(screen.getByText('Signing in…')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
+
+  // Were Cognito's answer lost, the next load must not try again and again.
+  cleanup()
+  openStore()
+  expect(goTo).toHaveBeenCalledOnce()
+  expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
+})
+
+it('lets the customer sign in when Cognito has forgotten them, and stays on their page', async () => {
+  const sent = await returnFromCognito('/orders')
+  window.history.replaceState(null, '', `/?error=login_required&error_description=Login+required&state=${sent.searchParams.get('state') ?? ''}`)
+
+  openStore()
+
+  expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
+  expect(window.location.pathname + window.location.search).toBe('/orders')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('asks Cognito for nobody when nobody was signed in, or they signed out', async () => {
+  const goTo = reload()
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+  expect(goTo).not.toHaveBeenCalled()
+
+  cleanup()
+  vi.restoreAllMocks()
+  await openOrders()
+  // The test's browser cannot leave the page, and only says so in the console.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
+  expect(reload()).not.toHaveBeenCalled()
 })

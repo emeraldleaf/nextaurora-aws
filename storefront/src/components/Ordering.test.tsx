@@ -190,7 +190,7 @@ it('can still ask about an unanswered order that took the last one', async () =>
   await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
   await screen.findByRole('button', { name: 'Try order again Lamp' })
 
-  // A reload signs the customer out, and they need the way back in.
+  // A reload can sign the customer out, and they need the way back in.
   cleanup()
   show(signedOut)
   expect(await screen.findByRole('button', { name: 'Sign in to order' })).toBeInTheDocument()

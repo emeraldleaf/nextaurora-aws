@@ -1,6 +1,6 @@
 import { ErrorResponse, UserManager, type User } from 'oidc-client-ts'
-import { useMemo, useState, type ReactNode } from 'react'
-import { AuthProvider, useAuth } from 'react-oidc-context'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { AuthProvider, hasAuthParams, useAuth } from 'react-oidc-context'
 import { navigate } from 'wouter/use-browser-location'
 
 import { ApiError } from '@/api/client'
@@ -10,9 +10,32 @@ import { oidcSettings, storeUrl, type SignInConfig } from './settings'
 
 // Cognito always returns to the front page, with a code in the address. Go back to where the customer
 // was, which also takes the code out of the address.
-function returnToPage(user?: User) {
-  const page = user?.state
+function returnToPage(answer?: User | ErrorResponse) {
+  const page = answer?.state
   navigate(typeof page === 'string' ? page : '/', { replace: true })
+}
+
+// Set while this tab has a customer. It is not a token, and only means that asking Cognito is worth it.
+const wasSignedIn = 'was-signed-in'
+
+/**
+ * A reload loses the tokens, but Cognito remembers a customer for an hour after they signed in. This asks for
+ * new ones without showing a page. Cognito answers "login_required" when it has forgotten the customer.
+ */
+function useSignInAfterReload(manager: UserManager) {
+  const [isAsking, setIsAsking] = useState(() => window.sessionStorage.getItem(wasSignedIn) !== null && !hasAuthParams())
+
+  useEffect(() => {
+    // Without the mark, which goes first, a page that fails cannot send the browser back and forth for ever.
+    if (!isAsking || window.sessionStorage.getItem(wasSignedIn) === null) return
+    window.sessionStorage.removeItem(wasSignedIn)
+    // "replace" keeps this trip out of the browser's history, so the back button still works.
+    manager.signinRedirect({ prompt: 'none', state: window.location.pathname, redirectMethod: 'replace' }).catch(() => {
+      setIsAsking(false)
+    })
+  }, [isAsking, manager])
+
+  return isAsking
 }
 
 /**
@@ -34,6 +57,18 @@ async function validToken(user: User, manager: UserManager) {
 
 function Provider({ config, manager, children }: Readonly<{ config: SignInConfig; manager: UserManager; children: ReactNode }>) {
   const auth = useAuth()
+  const isAsking = useSignInAfterReload(manager)
+  const isSignedIn = Boolean(auth.user)
+  const refusal = auth.error?.innerError
+  const forgotten = refusal instanceof ErrorResponse && refusal.error === 'login_required' ? refusal : undefined
+
+  useEffect(() => {
+    if (isSignedIn) window.sessionStorage.setItem(wasSignedIn, 'yes')
+  }, [isSignedIn])
+
+  useEffect(() => {
+    if (forgotten) returnToPage(forgotten)
+  }, [forgotten])
 
   const customer = useMemo<Customer>(() => {
     const forget = () => {
@@ -47,6 +82,7 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
         getToken: () => validToken(user, manager),
         forget,
         signOut: () => {
+          window.sessionStorage.removeItem(wasSignedIn)
           // Cognito's own address for this. It has to forget the customer too, or "Sign in" would let
           // the next person at this computer straight back in.
           const query = new URLSearchParams({ client_id: config.clientId, logout_uri: storeUrl() })
@@ -54,15 +90,16 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
         },
       }
     }
-    if (auth.isLoading) return { status: 'loading' }
+    if (auth.isLoading || isAsking) return { status: 'loading' }
     return {
       status: 'signedOut',
-      failed: auth.error !== undefined,
+      // Being forgotten after an hour is normal, and no failure to tell them about.
+      failed: auth.error !== undefined && !forgotten,
       signIn: () => {
         void auth.signinRedirect({ state: window.location.pathname })
       },
     }
-  }, [auth, config, manager])
+  }, [auth, config, manager, isAsking, forgotten])
 
   return <CustomerContext value={customer}>{children}</CustomerContext>
 }
