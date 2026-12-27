@@ -14,6 +14,13 @@ if okl show "$old" >/dev/null 2>&1; then
     --reason "The policies are written, and the owner approves changes instead of writing them"
 fi
 
+# The older NextAurora throws exceptions for expected problems. This repo returns them.
+old=seed:dotnet-canon:r_exceptions_canon
+if okl show "$old" >/dev/null 2>&1; then
+  okl retire "$old" --by seed:nextaurora-aws:expected_problems_are_answers \
+    --reason "Handlers here return expected problems instead of throwing them"
+fi
+
 # The .NET starter packs come from the older NextAurora, which runs on tools this repo does not use.
 # Only lessons about those tools are listed. General ones that mention them in passing stay.
 retired=(

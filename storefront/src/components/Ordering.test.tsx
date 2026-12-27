@@ -266,6 +266,17 @@ it.each([
   expect(screen.getByRole('status')).toHaveTextContent(text)
 })
 
+it('tells two orders for the same product apart', async () => {
+  const older = { ...order, id: '07c67d71-0dfb-4ed7-b43b-71f769d79f3d' }
+  const newer = { ...order, id: '7ab24173-f824-4870-9d5c-0a1b2c3d4e5f' }
+  server.use(http.get('/api/v1/orders', () => HttpResponse.json([newer, older])))
+  show(signedIn, <Orders />)
+
+  expect(await screen.findByText('Newest first')).toBeInTheDocument()
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Order 7ab24173', 'Order 07c67d71'])
+  expect(screen.getAllByRole('button', { name: 'Cancel order' })[1]).toHaveAccessibleDescription('Order 07c67d71')
+})
+
 const cancelled = { ...order, cancelledAt: '2026-12-26T13:00:00Z' }
 
 it('cancels an order after asking once, and then shows it as cancelled', async () => {

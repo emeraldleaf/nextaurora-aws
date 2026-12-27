@@ -27,14 +27,15 @@ public class ModuleBoundaryTests
 
     [Theory]
     [MemberData(nameof(Modules))]
-    public void Domain_does_not_know_about_the_database_or_the_web(Type module, Type[] contract)
+    public void Domain_does_not_know_about_the_database_the_web_or_another_module(Type module, Type[] contract)
     {
         _ = contract;
         var root = module.Namespace;
+        var otherModules = Modules.Select(m => ((Type)m[0]).Namespace!).Where(name => !string.Equals(name, root, StringComparison.Ordinal));
         var result = Types.InAssembly(module.Assembly)
             .That().ResideInNamespace($"{root}.Domain")
             .ShouldNot().HaveDependencyOnAny(
-                "Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore", "Npgsql", "Amazon", $"{root}.Data", $"{root}.Features")
+                [.. otherModules, "Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore", "Npgsql", "Amazon", $"{root}.Data", $"{root}.Features"])
             .GetResult();
 
         result.IsSuccessful.Should().BeTrue(because: string.Join(", ", result.FailingTypeNames ?? []));

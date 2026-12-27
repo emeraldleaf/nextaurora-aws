@@ -125,6 +125,26 @@
    "found_by": "README.md, IAM policies; the store's pull request #14",
    "symptom": "an agent applies infra/bootstrap, or adds a permission, without showing the owner what the role gains",
    "fix": "list what each role gains and on which resources, then wait for a yes before terraform apply"
+  },
+  {
+   "key": "expected_problems_are_answers",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,method",
+   "title": "Handlers return an expected problem as an answer; exceptions are for bugs and outages",
+   "body": "why: being sold out, sending an order twice or asking for an order that is not there are normal in a store, and the route has to turn each into its own status code. PlaceOrder returns a PlaceOrderResult with the reason, CancelOrder returns null for an order that is not this customer's, and a request's own FindProblem returns the text for a 400. The older NextAurora throws at the handler and translates in one global handler. Either works, but mixing them does not, so all slices here do it this way. Domain classes still throw when code breaks a rule that the handler should have checked. Rejected: a general Result<T> type, because one small record per slice that needs it is enough.",
+   "aliases": [
+    "Result<T>",
+    "exceptions as control flow",
+    "error handling style"
+   ],
+   "triggers": [
+    "add a handler that can refuse a request",
+    "return 409 or 404 from a slice",
+    "should this throw or return an error"
+   ],
+   "found_by": "Comparison with the owner's vertical slice practice; src/NextAurora.Orders/Features/PlaceOrder.cs (2026-12-27)"
   }
  ],
  "edges": []

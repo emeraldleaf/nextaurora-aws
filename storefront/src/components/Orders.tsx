@@ -58,29 +58,35 @@ function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
   if (orders.length === 0) return <p className="text-zinc-600">You haven&apos;t ordered anything yet.</p>
 
   return (
-    <ul className="space-y-4">
-      {orders.map((order) => (
-        <li key={order.id} className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 id={`order-${order.id}`} className="font-medium">
+    <>
+      <p className="mb-3 text-sm text-zinc-600">Newest first</p>
+      <ul className="space-y-4">
+        {orders.map((order) => (
+          <li key={order.id} className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 id={`order-${order.id}`} className="font-medium">
+                Order {order.id.slice(0, 8)}
+              </h2>
+              <span className="text-sm font-semibold">{formatPrice(order.total, order.currency)}</span>
+            </div>
+            <p className="text-sm text-zinc-600">
               {new Date(order.placedAt).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}
-            </h2>
-            <span className="text-sm font-semibold">{formatPrice(order.total, order.currency)}</span>
-          </div>
-          <ul className="mt-1 text-sm text-zinc-600">
-            {order.lines.map((line) => (
-              <li key={line.productId}>
-                {line.quantity} × {line.productName}
-              </li>
-            ))}
-          </ul>
-          {order.cancelledAt ? (
-            <p className="mt-3 text-sm text-red-700">Cancelled</p>
-          ) : (
-            <CancelOrder order={order} customer={customer} describedBy={`order-${order.id}`} />
-          )}
-        </li>
-      ))}
-    </ul>
+            </p>
+            <ul className="mt-1 text-sm text-zinc-600">
+              {order.lines.map((line) => (
+                <li key={line.productId}>
+                  {line.quantity} × {line.productName}
+                </li>
+              ))}
+            </ul>
+            {order.cancelledAt ? (
+              <p className="mt-3 text-sm text-red-700">Cancelled</p>
+            ) : (
+              <CancelOrder order={order} customer={customer} describedBy={`order-${order.id}`} />
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }

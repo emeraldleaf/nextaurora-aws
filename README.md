@@ -197,9 +197,81 @@ There are two folders because a deployment must not be able to change its own pe
 | `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, customer accounts in Cognito, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
 
+### Vertical slices
+
+The code is grouped by what the store does, not by kind of class. Inside a module, one file holds one use case, so "place an order" is read from top to bottom in one place:
+
+```text
+src/NextAurora.Orders
+├── OrdersModule.cs      The front door: registers the handlers and maps the routes to them
+├── Features             One file for each thing a customer can do
+│   ├── PlaceOrder.cs    The request, its checks, and the handler with its transaction
+│   ├── CancelOrder.cs
+│   ├── GetOrders.cs     A short query, straight to what the page needs
+│   └── OrderDto.cs      What the API answers with, shared by the three above
+├── Domain
+│   └── Order.cs         The rules of an order. Knows no database, no web and no other module
+└── Data                 The tables: the DbContext and its migrations
+```
+
+`NextAurora.Catalog` has the same shape, plus `ICatalogStock.cs`, the only thing Orders may use from it.
+
+The rule is to pick the lightest thing that holds:
+
+| Instead of | Here | What makes it hold |
+| --- | --- | --- |
+| A project for each layer | Folders, and one project for each module | [Architecture tests](tests/NextAurora.Tests/ModuleBoundaryTests.cs) keep the domain clean, and the compiler keeps modules apart |
+| Repositories around the database | Handlers use the `DbContext` directly | Tests run on a real PostgreSQL, so there is nothing to fake |
+| The same structure for every feature | Listing products is one query. Placing an order has locks, a transaction and an `Order` class | Each one is as complex as its job |
+| A pipeline for checks and transactions | Written out in the two slices that need each | A third or fourth copy would be the reason to share it |
+
+A request that cannot be done, such as an order for something sold out, is a normal answer here, so handlers return it. Exceptions are for bugs and outages.
+
+### The modules
+
 ![NextAurora is a modular monolith. One application, deployed as one package, holds the Orders and Catalog modules. Orders reaches Catalog only through ICatalogStock, with a method call. Both use one PostgreSQL database, each with its own schema, and one transaction covers both. Numbered steps follow an order from sign-in to commit.](docs/modular-monolith.excalidraw.svg)
 
 Each module is its own project with one public class, such as `CatalogModule`, and at most a small contract for the others, such as `ICatalogStock` and what it returns. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
+
+## How a change is made
+
+```mermaid
+flowchart TB
+    subgraph laptop [On a laptop]
+        direction LR
+        plan[Plan<br/>pick the lessons<br/>it could break] --> write[Write the code<br/>and its tests] --> review[Review the change<br/>against the lessons] --> push[git push<br/>stops if a lesson's<br/>files changed]
+    end
+
+    subgraph pr [Pull request]
+        direction LR
+        tests[Tests on a real<br/>PostgreSQL, module<br/>and store tests] --> tfplan[terraform plan<br/>on the live project]
+        scans[Lint, security scan,<br/>Terraform tests] --> tfplan
+        bots[Reviews by CodeRabbit<br/>and SonarCloud]
+    end
+
+    subgraph live [main]
+        direction LR
+        deploy[Deploy and<br/>migrate] --> smoke[Call the live API,<br/>open the store] --> learn[A surprise becomes<br/>a lesson for the<br/>next plan]
+    end
+
+    laptop --> pr -->|the owner says yes| live
+```
+
+The lessons are in [okl](https://github.com/emeraldleaf/okl). A coding agent gets the ones that fit each task and each file it opens, so a mistake made once is less likely to come back. A lesson can have a check that proves it. When the files it is about change, `git push` stops until that check has passed again. See [Lessons for coding agents](#lessons-for-coding-agents).
+
+GitHub accepts a commit on `main` only when the tests, the scans and the plan have passed for it.
+
+| Environment | What it is | Changed by |
+| --- | --- | --- |
+| Your machine | The app, the store and PostgreSQL, with one made-up customer | You |
+| Pull request | A PostgreSQL that lives for one test run, and a plan that only reads AWS | Every push |
+| Live | The one project on AWS | `main` |
+
+There is no separate environment for acceptance tests (UAT). It would double the $29 a month for a store without real customers. Before the first one, this is the plan:
+
+- **Code moves up.** UAT is a second AWS project with its own state and its own CI roles, made from the same `infra/app`. `main` deploys there first. A person tries it and approves, and then the same package goes to the live project, not a new build.
+- **Data does not move down.** Every new database starts with the sample products, so an environment is refreshed by making it again. Customers' orders and accounts stay in the live project. If a problem can only be found with real data, a copy is restored inside the live project, names and customer IDs are replaced there, and only that result leaves it.
+- **Going back** means deploying the last good commit. That works only when the new tables still suit the old code, so a column is added in one release and an old one removed in a later one.
 
 ## How it is tested
 
@@ -211,10 +283,22 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
-| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, and a reload | 48 |
+| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, and a reload | 49 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 18 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
+
+Measured on December 27, 2026, without the generated migrations, the tests run 89% of the app's lines and 91% of the store's. Every line of the handlers that place, cancel and list orders is covered. What is left is mostly code that needs AWS itself, such as the migrate function and the connection to RDS, and the start of the app. Each deployment runs that part for real.
+
+### How much it can take
+
+| Limit | Value | What happens above it |
+| --- | --- | --- |
+| Requests to the API, for all customers together | 5 a second, and 10 at once | API Gateway answers 429 and the app never starts. The store tries an order again with the same ID |
+| Copies of the function | 10, the limit of a new AWS project. A copy handles one request at a time | AWS refuses to start more, and the caller gets an error |
+| Database connections | 2 for each copy, so 20 | The function's limit is reached first |
+
+The first limit is low on purpose, to keep a flood of requests from costing money. It is a setting. At 30 milliseconds a request, ten copies could answer about 300 a second, but that is arithmetic: nobody has put a load on the live store to find out. What the tests do prove is that a crowd cannot make it wrong. Customers racing for the last item, repeated clicks and dead connections never sell an item twice.
 
 ## Run it locally
 
