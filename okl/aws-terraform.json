@@ -1296,6 +1296,28 @@
     "why do I have to click sign in again after a refresh"
    ],
    "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html, cognito-set-up-sign-in-surface.html and managing-user-sessions.html, and a request without a session to this store's own sign-in domain (2026-12-27)"
+  },
+  {
+   "key": "cloudtrail_keeps_cognito_sign_in_ips",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security,privacy",
+   "title": "CloudTrail keeps each customer's Cognito sign-in with their IP address for 90 days, even with no trail and no logging of your own",
+   "body": "Requests to Cognito's managed login pages (login_POST, mfa_totp_POST, Token_POST, OAuth2_Authorize_GET, Logout) show up in CloudTrail's event history with sourceIPAddress, and some of them with the customer's sub. That history is always on, lasts 90 days and cannot be shortened. An API access log without IP addresses does not change it, so a privacy page that says no IP address is kept is wrong.",
+   "symptom": "a privacy notice or data inventory that lists only the logs in your own Terraform",
+   "fix": "look up events with EventSource cognito-idp.amazonaws.com, and list the sign-in records with their 90 days in the privacy notice",
+   "aliases": [
+    "GDPR data inventory",
+    "privacy notice",
+    "IP address logging"
+   ],
+   "triggers": [
+    "write a privacy page",
+    "what personal data do we keep",
+    "GDPR for a store with Cognito"
+   ],
+   "found_by": "CloudTrail event history of the live project, which has no trail (2026-12-27); https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html"
   }
  ],
  "edges": []

@@ -1,6 +1,7 @@
 import { Link, Route, Switch } from 'wouter'
 
 import { Orders } from './components/Orders'
+import { Privacy } from './components/Privacy'
 import { ProductBrowser } from './components/ProductBrowser'
 import { useCustomer } from './customer/customer'
 
@@ -33,6 +34,10 @@ function Account() {
         <button type="button" className="underline hover:text-zinc-600" onClick={customer.signIn}>
           Sign in
         </button>
+        {/* Here as well as at the bottom, so that people see it before they give us their email address. */}
+        <Link href="/privacy" className="text-zinc-600 underline hover:text-zinc-900">
+          What we keep about you
+        </Link>
       </>
     )
   }
@@ -68,6 +73,7 @@ export function App() {
           <Route path="/" component={ProductBrowser} />
           <Route path="/index.html" component={ProductBrowser} />
           <Route path="/orders" component={Orders} />
+          <Route path="/privacy" component={Privacy} />
           <Route component={NotFound} />
         </Switch>
       </main>
@@ -76,6 +82,17 @@ export function App() {
         <a href="https://github.com/emeraldleaf/nextaurora-aws" className="underline hover:text-zinc-900">
           See how it is built
         </a>
+        {' · '}
+        {/* This link is at the bottom, and a new page keeps the scroll position of the old one. */}
+        <Link
+          href="/privacy"
+          className="underline hover:text-zinc-900"
+          onClick={() => {
+            window.scrollTo(0, 0)
+          }}
+        >
+          Your data
+        </Link>
       </footer>
     </div>
   )

@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 
 import { server } from '@/test/setup'
 
@@ -9,6 +10,7 @@ import { App } from './App'
 
 afterEach(() => {
   window.history.replaceState(null, '', '/')
+  vi.restoreAllMocks()
 })
 
 function openStore(path: string) {
@@ -25,6 +27,21 @@ it('shows the products on the front page', () => {
   openStore('/')
 
   expect(screen.getByRole('heading', { name: 'Products' })).toBeInTheDocument()
+})
+
+it('tells everyone what it keeps about them, and how to have it deleted', async () => {
+  server.use(http.get('/api/v1/products', () => HttpResponse.json([])))
+  openStore('/')
+
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+
+  await userEvent.click(screen.getByRole('link', { name: 'Your data' }))
+
+  expect(scroll).toHaveBeenCalledWith(0, 0)
+
+  expect(screen.getByRole('heading', { name: 'Your data' })).toBeInTheDocument()
+  expect(screen.getByText('Your email address')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'emeraldleaf.dev' })).toHaveAttribute('href', 'https://emeraldleaf.dev/about/')
 })
 
 it('says so when there is no page at the address, and asks the API for nothing', () => {
