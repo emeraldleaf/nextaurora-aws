@@ -30,7 +30,7 @@ The first run stopped on a missing permission, `apigateway:TagResource`, which A
 
 ![Overview. A browser calls API Gateway, which calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
 
-To change this picture, open `docs/overview.excalidraw.svg` at [excalidraw.com](https://excalidraw.com) and export it as an SVG again, with **Embed scene** on. The diagrams below are text in this file.
+To change this picture or the Terraform one, open its file from `docs` at [excalidraw.com](https://excalidraw.com) and export it as an SVG again, with **Embed scene** on. The other diagrams are text in this file.
 
 ### A request
 
@@ -81,6 +81,12 @@ flowchart LR
 ```
 
 API Gateway does the counting, so the alarm also covers failures the code never sees, such as a function that crashes or runs out of time.
+
+### The Terraform
+
+![The Terraform. The bootstrap folder, applied by hand, holds the state bucket, GitHub sign-in, two CI roles and the permissions boundary. The app folder, applied by GitHub Actions, connects five modules: http_api, lambda_function, database, network and alarm. The database and network exist only with database_enabled, and the alarm only with alarm_email.](docs/terraform.excalidraw.svg)
+
+There are two folders because a deployment must not be able to change its own permissions. `infra/bootstrap` decides what GitHub Actions may do, so only a person applies it. [IAM policies](#iam-policies) has the details.
 
 ## How the code is organized
 
