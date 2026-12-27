@@ -145,6 +145,27 @@
     "should this throw or return an error"
    ],
    "found_by": "Comparison with the owner's vertical slice practice; src/NextAurora.Orders/Features/PlaceOrder.cs (2026-12-27)"
+  },
+  {
+   "key": "dependabot_alerts_miss_central_versions",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,security,ci",
+   "title": "Dependabot alerts cover the store's npm packages; NuGet's own audit in the build covers the .NET ones",
+   "body": "why: package versions are in Directory.Packages.props, and GitHub's dependency graph listed all 12 NuGet packages from the project files with the version '>= 0', and none of the packages they bring along. An alert needs a version to match, so do not count on one for .NET. The npm packages come from package-lock.json with exact versions. NuGet's audit covers the gap whenever something builds: in .NET 10 it is on by default, looks at indirect packages too, and TreatWarningsAsErrors turns its warning into an error. Newtonsoft.Json 12.0.1 as a trial stopped the restore with NU1903. It says nothing between builds.",
+   "aliases": [
+    "NuGetAudit",
+    "NU1903",
+    "central package management and Dependabot",
+    "vulnerable packages"
+   ],
+   "triggers": [
+    "turn on Dependabot alerts",
+    "who tells us about a vulnerable package",
+    "turn off TreatWarningsAsErrors or NuGetAudit"
+   ],
+   "found_by": "The repository's dependency graph export and a trial restore with Newtonsoft.Json 12.0.1 (2026-12-27)"
   }
  ],
  "edges": []
