@@ -50,9 +50,10 @@ prove() {
 }
 
 # The checks are Terraform tests, which create nothing. A folder that is ready stays as it is: one that
-# already uses the state bucket would ask for an AWS sign-in here.
+# already uses the state bucket would ask for an AWS sign-in here. "validate" fails if anything is missing.
 for folder in app bootstrap; do
-  [ -d "infra/$folder/.terraform" ] || terraform -chdir="infra/$folder" init -backend=false -input=false >/dev/null
+  terraform -chdir="infra/$folder" validate >/dev/null 2>&1 ||
+    terraform -chdir="infra/$folder" init -backend=false -input=false >/dev/null
 done
 access="terraform -chdir=infra/bootstrap test -no-color"
 modules="terraform -chdir=infra/app test -no-color -filter=tests/modules.tftest.hcl"

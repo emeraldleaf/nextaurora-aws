@@ -1,5 +1,7 @@
 # The rules about who may do what, checked on the finished policies. It creates nothing.
 #
+# AWS reads iam:PassRole and iam:passrole as the same action, so actions are compared in lower case.
+#
 # This folder is applied by hand, so nothing else stands between a mistake here and AWS. okl/setup.sh
 # ties each rule to a lesson, so that a change to these files has to pass this again.
 mock_provider "aws" {
@@ -63,7 +65,7 @@ run "pull_requests_only_read" {
     condition = alltrue([
       for statement in jsondecode(aws_iam_role_policy.ci["plan"].policy).Statement : can(statement.Action) && alltrue([
         for action in flatten([statement.Action]) :
-        can(regex("^([a-z0-9-]+:(Get|List|Describe)[A-Za-z]*|apigateway:GET)$", action)) && action != "secretsmanager:GetSecretValue"
+        can(regex("^([a-z0-9-]+:(get|list|describe)[a-z]*|apigateway:get)$", lower(action))) && lower(action) != "secretsmanager:getsecretvalue"
       ])
     ])
     error_message = "ci-plan may do more than read, or may read passwords."
@@ -75,7 +77,7 @@ run "deployments_cannot_widen_their_access" {
   assert {
     condition = alltrue([
       for statement in jsondecode(aws_iam_role_policy.ci["apply"].policy).Statement :
-      can(statement.Action) && can(statement.Resource) && alltrue([for action in flatten([statement.Action]) : can(regex("^[a-z0-9-]+:[A-Za-z]+$", action))])
+      can(statement.Action) && can(statement.Resource) && alltrue([for action in flatten([statement.Action]) : can(regex("^[a-z0-9-]+:[a-z]+$", lower(action)))])
     ])
     error_message = "Every ci-apply statement must name its actions in full, without wildcards."
   }
@@ -85,7 +87,7 @@ run "deployments_cannot_widen_their_access" {
       for statement in jsondecode(aws_iam_role_policy.ci["apply"].policy).Statement : alltrue([
         for resource in flatten([statement.Resource]) :
         can(regex("^arn:aws:iam::111122223333:role/(nextaurora-fn-\\*|aws-service-role/[A-Za-z./]+)$", resource))
-      ]) if anytrue([for action in flatten([statement.Action]) : can(regex("^(iam|sts):", action))])
+      ]) if anytrue([for action in flatten([statement.Action]) : can(regex("^(iam|sts):", lower(action)))])
     ])
     error_message = "ci-apply may only touch function roles, and the roles that AWS services make for themselves."
   }
@@ -94,7 +96,7 @@ run "deployments_cannot_widen_their_access" {
     condition = alltrue([
       for statement in jsondecode(aws_iam_role_policy.ci["apply"].policy).Statement :
       try(statement.Condition.StringEquals["iam:PermissionsBoundary"], "") == aws_iam_policy.function_boundary.arn
-      if length(setintersection(flatten([statement.Action]), ["iam:CreateRole", "iam:PutRolePolicy"])) > 0
+      if length(setintersection([for action in flatten([statement.Action]) : lower(action)], ["iam:createrole", "iam:putrolepolicy"])) > 0
     ])
     error_message = "ci-apply may only create or change a role that carries the permissions boundary."
   }
@@ -103,17 +105,17 @@ run "deployments_cannot_widen_their_access" {
     condition = alltrue([
       for statement in jsondecode(aws_iam_role_policy.ci["apply"].policy).Statement :
       try(statement.Condition.StringEquals["iam:PassedToService"], "") == "lambda.amazonaws.com"
-      if contains(flatten([statement.Action]), "iam:PassRole")
+      if contains([for action in flatten([statement.Action]) : lower(action)], "iam:passrole")
     ])
     error_message = "ci-apply may only give a role to Lambda."
   }
 
   assert {
     condition = length(setintersection(
-      flatten([for statement in jsondecode(aws_iam_role_policy.ci["apply"].policy).Statement : statement.Action]),
+      [for action in flatten([for statement in jsondecode(aws_iam_role_policy.ci["apply"].policy).Statement : statement.Action]) : lower(action)],
       [
-        "iam:AttachRolePolicy", "iam:DeleteRolePermissionsBoundary", "iam:PutRolePermissionsBoundary",
-        "iam:UpdateAssumeRolePolicy", "s3:PutBucketAcl", "s3:PutBucketOwnershipControls", "s3:PutObjectAcl",
+        "iam:attachrolepolicy", "iam:deleterolepermissionsboundary", "iam:putrolepermissionsboundary",
+        "iam:updateassumerolepolicy", "s3:putbucketacl", "s3:putbucketownershipcontrols", "s3:putobjectacl",
       ]
     )) == 0
     error_message = "ci-apply could get around the boundary, or open a bucket with an access control list."
@@ -122,7 +124,7 @@ run "deployments_cannot_widen_their_access" {
   assert {
     condition = alltrue([
       for action in flatten([for statement in jsondecode(aws_iam_policy.function_boundary.policy).Statement : statement.Action]) :
-      can(regex("^(logs|secretsmanager|ec2):[A-Za-z]+$", action))
+      can(regex("^(logs|secretsmanager|ec2):[a-z]+$", lower(action)))
     ])
     error_message = "The boundary itself allows something no function needs."
   }
