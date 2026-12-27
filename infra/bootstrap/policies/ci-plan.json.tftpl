@@ -108,13 +108,16 @@
       "Sid": "ReadCloudFront",
       "Effect": "Allow",
       "Action": [
+        "cloudfront:DescribeFunction",
         "cloudfront:GetDistribution",
+        "cloudfront:GetFunction",
         "cloudfront:GetOriginAccessControl",
         "cloudfront:GetResponseHeadersPolicy",
         "cloudfront:ListTagsForResource"
       ],
       "Resource": [
         "arn:aws:cloudfront::${account_id}:distribution/*",
+        "arn:aws:cloudfront::${account_id}:function/nextaurora-*",
         "arn:aws:cloudfront::${account_id}:origin-access-control/*",
         "arn:aws:cloudfront::${account_id}:response-headers-policy/*"
       ]

@@ -259,16 +259,20 @@
       "Effect": "Allow",
       "Action": [
         "cloudfront:DeleteDistribution",
+        "cloudfront:DeleteFunction",
         "cloudfront:DeleteOriginAccessControl",
         "cloudfront:DeleteResponseHeadersPolicy",
+        "cloudfront:PublishFunction",
         "cloudfront:TagResource",
         "cloudfront:UntagResource",
         "cloudfront:UpdateDistribution",
+        "cloudfront:UpdateFunction",
         "cloudfront:UpdateOriginAccessControl",
         "cloudfront:UpdateResponseHeadersPolicy"
       ],
       "Resource": [
         "arn:aws:cloudfront::${account_id}:distribution/*",
+        "arn:aws:cloudfront::${account_id}:function/nextaurora-*",
         "arn:aws:cloudfront::${account_id}:origin-access-control/*",
         "arn:aws:cloudfront::${account_id}:response-headers-policy/*"
       ]
@@ -278,6 +282,7 @@
       "Effect": "Allow",
       "Action": [
         "cloudfront:CreateDistribution",
+        "cloudfront:CreateFunction",
         "cloudfront:CreateOriginAccessControl",
         "cloudfront:CreateResponseHeadersPolicy",
         "ec2:GetSecurityGroupsForVpc",

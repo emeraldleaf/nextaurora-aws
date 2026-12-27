@@ -112,6 +112,15 @@ locals {
   }
 }
 
+# A few lines of code that run on CloudFront's own servers. It is not used for /api: CloudFront's
+# built-in error pages cover the whole site, so they would also replace the API's own errors.
+resource "aws_cloudfront_function" "pages" {
+  name    = "${var.name}-pages"
+  comment = "Sends addresses without a file name to the store's one page"
+  runtime = "cloudfront-js-2.0"
+  code    = file("${path.module}/pages.js")
+}
+
 resource "aws_cloudfront_distribution" "this" { # NOSONAR: no access logs, for the reason at CKV_AWS_86.
   #checkov:skip=CKV_AWS_68:A web firewall costs at least $5 a month. It comes with sign-in, when there is something to guess.
   #checkov:skip=CKV2_AWS_47:Log4j is a Java library. This is .NET.
@@ -157,6 +166,11 @@ resource "aws_cloudfront_distribution" "this" { # NOSONAR: no access logs, for t
     compress                   = true
     cache_policy_id            = local.managed_policies.caching_optimized
     response_headers_policy_id = aws_cloudfront_response_headers_policy.this.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.pages.arn
+    }
   }
 
   # The API is never cached, so stock and prices are always current. API Gateway finds the API by its

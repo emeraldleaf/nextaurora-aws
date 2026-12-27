@@ -135,4 +135,12 @@ run "store_is_private_behind_cloudfront" {
     )
     error_message = "API requests must reach the API, and must not be cached."
   }
+
+  assert {
+    condition = (
+      one(aws_cloudfront_distribution.this.default_cache_behavior[0].function_association).function_arn == aws_cloudfront_function.pages.arn &&
+      length(aws_cloudfront_distribution.this.ordered_cache_behavior[0].function_association) == 0
+    )
+    error_message = "Unknown pages must open the store, and API addresses must stay as they are."
+  }
 }
