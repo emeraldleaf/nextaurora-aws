@@ -11,7 +11,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | 1. Foundation | Function, API, logs, CI/CD, `GET /health` | [Live](https://lbcp9gcxo5.execute-api.us-east-2.amazonaws.com/health) |
 | 2. Catalog | List, view, and search products from RDS | Switched on by `database_enabled`. It costs about $29 a month while it is on |
 | 3. Store | Web pages to browse and search the products | [Live](https://d38yluonbynlm6.cloudfront.net) |
-| 4. Orders | Customers sign in with MFA and place an order, which reserves stock in one transaction | In the store, while the database is on |
+| 4. Orders | Customers sign in with MFA and place an order, which reserves stock in one transaction. Cancelling it returns the stock | In the store, while the database is on |
 | 5. Images | Product images on S3 | Planned |
 | 6. Background work | Payment, shipping, and notification from an SQS queue | Planned |
 
@@ -43,7 +43,7 @@ Starting the copy adds about 0.4 seconds. The database query took at most 0.26 s
 
 ![Overview. A browser calls CloudFront, which gets the pages from an S3 bucket and sends /api requests to API Gateway. The browser also opens Cognito to sign in with MFA. API Gateway checks the token and calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
 
-To change this picture or the Terraform one, open its file from `docs` at [excalidraw.com](https://excalidraw.com) and export it as an SVG again, with **Embed scene** on. The other diagrams are text in this file.
+To change one of the hand-drawn pictures, open its file from `docs` at [excalidraw.com](https://excalidraw.com) and export it as an SVG again, with **Embed scene** on. The other diagrams are text in this file.
 
 ### A request
 
@@ -98,7 +98,11 @@ sequenceDiagram
 - **The function never checks a token itself.** API Gateway does that first, with Cognito's public keys, so a bad request costs almost nothing. The function has no internet access, so it could not fetch those keys. Only API Gateway may call it, and it answers 401 when there is no customer.
 - **Tokens stay in the page's memory**, not in browser storage, where any script that gets into the page could read them. A reload therefore signs the customer out of the store. Cognito remembers them for an hour, so signing in again takes one click. Keeping them signed in across reloads needs a server that holds the tokens and gives the browser a cookie. That is the better choice for a real shop, and one more thing to run.
 - **The browser makes up the order's ID.** A double click or a retry sends the same ID, and gets the first order back. The browser keeps the ID until there is an answer, so this also holds after a reload.
-- **Orders and stock change together.** Orders asks Catalog to reserve stock through one public interface, `ICatalogStock`, inside its own database transaction. Catalog locks the product rows, so two customers cannot both get the last item. Prices and names come from the database, never from the request.
+- **Orders and stock change together.** Orders asks Catalog to reserve or return stock through one public interface, `ICatalogStock`, inside its own database transaction. Catalog locks the product rows, so two customers cannot both get the last item. Prices and names come from the database, never from the request.
+- **Cancelling is safe to repeat too.** `POST /api/v1/orders/{id}/cancel` locks the order, marks it as cancelled and returns the stock, in one transaction. A second request waits for that lock, sees that the order is cancelled, and changes nothing. The order stays in the customer's list. If a late copy of the first request arrives after that, it gets a 409 and does not bring the order back.
+- **There is no message queue and no outbox,** because an order sends no messages: everything it changes is in one database. The first email or payment would be the reason to add an outbox.
+
+![How the same order is placed only once. The browser reuses the order's ID until it gets an answer. When two copies of an order for the last lamp arrive together, the first locks the lamp's row, takes it, saves the order and commits. The second waits for the lock, finds the order's ID already saved, changes nothing and returns the first order.](docs/order-once.excalidraw.svg)
 
 ### A deployment
 
@@ -118,6 +122,8 @@ flowchart TB
 ```
 
 GitHub gets temporary credentials for `ci-plan` or `ci-apply` by showing AWS a signed token that names the repository, and either the branch or that it is a pull request. AWS accepts `ci-apply` only for a run on `main`, and the workflow uses it only after a push. If a step fails, the ones after it do not run, and nothing is rolled back. While the database is off, there is no migrate function, so that step does nothing.
+
+The new code starts a few seconds before the migrate function changes the tables. If the code needs a new column, requests that use it fail during those seconds, and the alarm may send an email. That is acceptable for a demo. With real customers, a first deployment would add the column, and a second one the code that uses it.
 
 ### An alarm
 
@@ -142,12 +148,14 @@ There are two folders because a deployment must not be able to change its own pe
 | --- | --- |
 | `src/NextAurora.Api` | The web host. Adds each module, connects to the database, and starts the app, on Lambda or on your machine. Also holds the migrate function |
 | `src/NextAurora.Catalog` | The Catalog module: products, search and stock, in its own database schema |
-| `src/NextAurora.Orders` | The Orders module: placing and listing orders, in its own database schema |
+| `src/NextAurora.Orders` | The Orders module: placing, cancelling and listing orders, in its own database schema |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
 | `storefront` | The store's pages: React and TypeScript, with their own tests |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
 | `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, customer accounts in Cognito, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
+
+![NextAurora is a modular monolith. One application, deployed as one package, holds the Orders and Catalog modules. Orders reaches Catalog only through ICatalogStock, with a method call. Both use one PostgreSQL database, each with its own schema, and one transaction covers both. Numbered steps follow an order from sign-in to commit.](docs/modular-monolith.excalidraw.svg)
 
 Each module is its own project with one public class, such as `CatalogModule`, and at most a small contract for the others, such as `ICatalogStock` and what it returns. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
 

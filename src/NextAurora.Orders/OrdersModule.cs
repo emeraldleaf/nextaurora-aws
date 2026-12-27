@@ -22,6 +22,7 @@ public static class OrdersModule
             options, provider.GetRequiredService<NpgsqlDataSource>()));
 
         services.AddScoped<PlaceOrderHandler>();
+        services.AddScoped<CancelOrderHandler>();
         services.AddScoped<GetOrdersHandler>();
         return services;
     }
@@ -51,6 +52,10 @@ public static class OrdersModule
                 ? Results.Ok(order)
                 : Results.Problem(result.Conflict, statusCode: StatusCodes.Status409Conflict);
         });
+
+        // Another customer's order gets the same answer as one that does not exist.
+        orders.MapPost("/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, CancelOrderHandler handler, CancellationToken ct) =>
+            await handler.HandleAsync(id, user.FindFirstValue(CustomerIdClaim)!, ct) is { } order ? Results.Ok(order) : Results.NotFound());
 
         return app;
     }

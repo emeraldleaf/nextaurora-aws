@@ -23,7 +23,7 @@ public static class CatalogModule
         services.AddScoped<GetProductsHandler>();
         services.AddScoped<GetProductByIdHandler>();
         services.AddScoped<SearchProductsHandler>();
-        services.AddSingleton<ICatalogStock, ReserveStockHandler>();
+        services.AddSingleton<ICatalogStock, CatalogStock>();
         return services;
     }
 

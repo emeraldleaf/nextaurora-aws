@@ -187,6 +187,7 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
 
         (await SendAsync(customer: null, Guid.NewGuid(), [new(product.Id, 1)])).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await store.Client.GetAsync(new Uri(Orders, UriKind.Relative))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await CancelAsync(customer: null, Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 
         (await store.GetStockAsync(product.Id)).Should().Be(10);
     }
@@ -242,6 +243,107 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
         (await ListAsync(_customer)).Select(o => o.Id).Should().Equal(second.Id, first.Id);
     }
 
+    [Fact]
+    public async Task Cancelling_puts_the_stock_back_on_sale_and_keeps_the_order_in_the_list()
+    {
+        var last = await store.AddProductAsync("Back again", stock: 1);
+        var other = await store.AddProductAsync("Two of these", stock: 5);
+        var id = Guid.NewGuid();
+        (await ReadAsync(await PlaceAsync(id, (last, 1), (other, 2)))).CancelledAt.Should().BeNull();
+
+        var cancelled = await ReadAsync(await CancelAsync(_customer, id));
+
+        cancelled.CancelledAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
+        cancelled.Lines.Should().HaveCount(2);
+        (await ListAsync(_customer)).Should().ContainSingle().Which.CancelledAt.Should().NotBeNull();
+        (await store.GetStockAsync(other.Id)).Should().Be(5);
+        var after = await store.Client.GetFromJsonAsync<Catalog.Features.ProductDto>($"/api/v1/products/{last.Id}");
+        after!.StockQuantity.Should().Be(1);
+        after.IsAvailable.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Cancelling_many_times_at_once_returns_the_stock_once()
+    {
+        var product = await store.AddProductAsync("Impatient", stock: 5);
+        var id = Guid.NewGuid();
+        await ReadAsync(await PlaceAsync(id, (product, 2)));
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => CancelAsync(_customer, id)));
+        var again = await ReadAsync(await CancelAsync(_customer, id));
+
+        foreach (var answer in answers)
+        {
+            (await ReadAsync(answer)).CancelledAt.Should().BeCloseTo(again.CancelledAt!.Value, TimeSpan.FromMilliseconds(1));
+        }
+        (await store.GetStockAsync(product.Id)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Customers_cannot_cancel_each_others_orders()
+    {
+        var product = await store.AddProductAsync("Hands off", stock: 5);
+        var id = Guid.NewGuid();
+        await ReadAsync(await PlaceAsync(id, (product, 1)));
+
+        // The same answer for both, so nobody can find out which orders exist.
+        (await CancelAsync(NewCustomer(), id)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await CancelAsync(_customer, Guid.NewGuid())).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        (await store.GetStockAsync(product.Id)).Should().Be(4);
+        (await ListAsync(_customer)).Should().ContainSingle().Which.CancelledAt.Should().BeNull();
+    }
+
+    // The first answer got lost, the customer cancelled the order from the list, and then clicked again.
+    [Fact]
+    public async Task A_late_copy_of_a_cancelled_order_does_not_bring_it_back()
+    {
+        var product = await store.AddProductAsync("Too late", stock: 5);
+        var id = Guid.NewGuid();
+        await ReadAsync(await PlaceAsync(id, (product, 1)));
+        await ReadAsync(await CancelAsync(_customer, id));
+
+        (await PlaceAsync(id, (product, 1))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await store.GetStockAsync(product.Id)).Should().Be(5);
+        (await ListAsync(_customer)).Should().ContainSingle().Which.CancelledAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Cancelling_and_ordering_the_same_products_at_once_do_not_block_each_other()
+    {
+        var a = await store.AddProductAsync("Coming", stock: 50);
+        var b = await store.AddProductAsync("Going", stock: 50);
+        var ids = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).ToArray();
+        foreach (var id in ids)
+        {
+            await ReadAsync(await PlaceAsync(id, (a, 1), (b, 1)));
+        }
+
+        var answers = await Task.WhenAll(ids.SelectMany(id => new[]
+        {
+            CancelAsync(_customer, id),
+            PlaceAsync(Guid.NewGuid(), (b, 1), (a, 1)),
+        }));
+
+        answers.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        (await store.GetStockAsync(a.Id)).Should().Be(40);
+        (await store.GetStockAsync(b.Id)).Should().Be(40);
+    }
+
+    [Fact]
+    public async Task A_cancellation_survives_a_dead_connection()
+    {
+        var product = await store.AddProductAsync("Changed my mind", stock: 5);
+        var id = Guid.NewGuid();
+        await ReadAsync(await PlaceAsync(id, (product, 1)));
+
+        await store.DropConnectionsAsync();
+
+        await ReadAsync(await CancelAsync(_customer, id));
+        (await store.GetStockAsync(product.Id)).Should().Be(5);
+    }
+
     private static string NewCustomer() => Guid.NewGuid().ToString();
 
     private Task<HttpResponseMessage> PlaceAsync(Guid id, params (Product Product, int Quantity)[] lines) =>
@@ -253,6 +355,13 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
     private async Task<HttpResponseMessage> SendAsync<T>(string? customer, Guid id, T body)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"{Orders}/{id}", UriKind.Relative)) { Content = JsonContent.Create(body) };
+        request.Headers.Add(ApiFactory.CustomerHeader, customer ?? "");
+        return await store.Client.SendAsync(request);
+    }
+
+    private async Task<HttpResponseMessage> CancelAsync(string? customer, Guid id)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"{Orders}/{id}/cancel", UriKind.Relative));
         request.Headers.Add(ApiFactory.CustomerHeader, customer ?? "");
         return await store.Client.SendAsync(request);
     }

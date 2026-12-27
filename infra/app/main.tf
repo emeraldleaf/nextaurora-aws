@@ -40,11 +40,12 @@ locals {
   # The routes that exist, and whether each is for signed-in customers only. All but the first need the
   # database, so they come and go with it.
   api_routes = merge({ "GET /health" = false }, var.database_enabled ? {
-    "GET /api/v1/products"        = false
-    "GET /api/v1/products/{id}"   = false
-    "GET /api/v1/products/search" = false
-    "GET /api/v1/orders"          = true
-    "PUT /api/v1/orders/{id}"     = true
+    "GET /api/v1/products"            = false
+    "GET /api/v1/products/{id}"       = false
+    "GET /api/v1/products/search"     = false
+    "GET /api/v1/orders"              = true
+    "PUT /api/v1/orders/{id}"         = true
+    "POST /api/v1/orders/{id}/cancel" = true
   } : {})
 }
 

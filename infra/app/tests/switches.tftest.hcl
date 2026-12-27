@@ -52,7 +52,7 @@ run "database_on" {
   }
 
   assert {
-    condition     = length(local.api_routes) == 6
+    condition     = length(local.api_routes) == 7
     error_message = "The product or order routes are missing."
   }
 

@@ -28,6 +28,10 @@ internal sealed class OrdersDbContext(DbContextOptions<OrdersDbContext> options)
             entity.Property(e => e.Currency).HasMaxLength(3);
             entity.Property(e => e.Total).HasPrecision(18, 2);
 
+            // The same check as on Catalog's products: a change to a row that somebody else changed in
+            // between fails. Cancelling locks the row and does not need it. Code that forgets to, does.
+            entity.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+
             // A customer's newest orders, the one list the store shows.
             entity.HasIndex(e => new { e.CustomerId, e.PlacedAt }).IsDescending(false, true);
 

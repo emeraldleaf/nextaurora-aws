@@ -1103,7 +1103,7 @@
     "share a transaction between DbContexts",
     "lock rows with FromSql"
    ],
-   "found_by": "src/NextAurora.Orders/Features/PlaceOrder.cs and src/NextAurora.Catalog/Features/ReserveStock.cs. OrderEndpointTests.An_order_survives_a_dead_connection got a 500 before the second context had it (2026-12-26)"
+   "found_by": "src/NextAurora.Orders/Features/PlaceOrder.cs and src/NextAurora.Catalog/Features/CatalogStock.cs. OrderEndpointTests.An_order_survives_a_dead_connection got a 500 before the second context had it (2026-12-26)"
   },
   {
    "key": "iam_inline_policy_limit",
@@ -1147,6 +1147,65 @@
     "retry a failed checkout"
    ],
    "found_by": "okl review of the orders change, then CodeRabbit on pull request 16; storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26)"
+  },
+  {
+   "key": "deploy_the_column_before_the_code",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,terraform,dotnet",
+   "title": "When Terraform updates the function before the migrations run, new code meets the old tables for a few seconds",
+   "body": "EF Core names every mapped column in its SQL. After terraform apply the new code runs at once, and the migrate step comes later, so each query on a table with a new column fails in between, even when the column is nullable. With real customers, deploy twice: first the migration, which the old code ignores, then the code that uses the column. For a demo, accept the gap and write it down.",
+   "symptom": "42703 column does not exist, or an alarm, during a deployment that adds a column",
+   "fix": "add the column in one deployment and use it in the next, or accept the gap on purpose and document it",
+   "aliases": [
+    "expand and contract",
+    "migration order in a pipeline"
+   ],
+   "triggers": [
+    "add a column to an existing table",
+    "add an EF Core migration to a Lambda API"
+   ],
+   "found_by": "planning Cancel order; .github/workflows/deploy.yml runs terraform apply before the migrate step (2026-12-27)"
+  },
+  {
+   "key": "ef_lock_a_row_with_its_children",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet",
+   "title": "FromSql with FOR UPDATE still locks when EF Core adds a join for an owned collection",
+   "body": "EF Core wraps the raw SQL in a subquery and joins the owned rows to it. PostgreSQL still locks the rows of the subquery, and after a wait it returns their newest version, so the state check that follows is right. Lock the parent row only, and put the owner's ID in that same WHERE clause. When a transaction also locks rows of another table, always take the locks in the same order, here the order first and then its products by ID.",
+   "symptom": "a check and a later write without a lock, so two requests at once both do the work",
+   "fix": "load the entity with FromSql($\"SELECT * ... WHERE id AND owner FOR UPDATE\"), then check its state, then change it",
+   "aliases": [
+    "pessimistic lock in EF Core",
+    "SELECT FOR UPDATE with Include"
+   ],
+   "triggers": [
+    "cancel something only once",
+    "change the state of an order"
+   ],
+   "found_by": "src/NextAurora.Orders/Features/CancelOrder.cs; Cancelling_many_times_at_once_returns_the_stock_once fails without FOR UPDATE (2026-12-27)"
+  },
+  {
+   "key": "cancelled_request_id_is_not_a_success",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,react",
+   "title": "A repeated create for something that was cancelled since must be refused, not answered with the old result",
+   "body": "Safe-to-repeat creation returns the first result for a known ID. Once that thing can be cancelled, the old answer is wrong: the customer whose first answer got lost cancels it from the list, clicks again, and is told it worked. Answer 409, change nothing, and let the client forget the ID so that the next click starts a new one.",
+   "symptom": "the page says Ordered, and the list shows the order as cancelled",
+   "fix": "check the state as well as the ID before returning an earlier result, and clear the stored ID when the thing is cancelled",
+   "aliases": [
+    "idempotency key after cancel"
+   ],
+   "triggers": [
+    "add a cancel or delete action",
+    "return the earlier result for an idempotency key"
+   ],
+   "found_by": "planning Cancel order; PlaceOrder.cs and A_late_copy_of_a_cancelled_order_does_not_bring_it_back (2026-12-27)"
   }
  ],
  "edges": []

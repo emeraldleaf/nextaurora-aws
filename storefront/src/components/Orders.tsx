@@ -3,8 +3,10 @@ import { useEffect } from 'react'
 
 import { ApiError } from '@/api/client'
 import { ordersQuery } from '@/api/orders'
-import { useCustomer, type Customer } from '@/customer/customer'
+import { useCustomer, type SignedInCustomer } from '@/customer/customer'
 import { formatPrice } from '@/formatPrice'
+
+import { CancelOrder } from './CancelOrder'
 
 export function Orders() {
   const customer = useCustomer()
@@ -30,7 +32,7 @@ export function Orders() {
   )
 }
 
-function OrderList({ customer }: Readonly<{ customer: Extract<Customer, { status: 'signedIn' }> }>) {
+function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
   const { data: orders, error } = useQuery(ordersQuery(customer.token))
   const isRefused = error instanceof ApiError && error.status === 401
   const { forget } = customer
@@ -60,7 +62,7 @@ function OrderList({ customer }: Readonly<{ customer: Extract<Customer, { status
       {orders.map((order) => (
         <li key={order.id} className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="font-medium">
+            <h2 id={`order-${order.id}`} className="font-medium">
               {new Date(order.placedAt).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}
             </h2>
             <span className="text-sm font-semibold">{formatPrice(order.total, order.currency)}</span>
@@ -72,6 +74,11 @@ function OrderList({ customer }: Readonly<{ customer: Extract<Customer, { status
               </li>
             ))}
           </ul>
+          {order.cancelledAt ? (
+            <p className="mt-3 text-sm text-red-700">Cancelled</p>
+          ) : (
+            <CancelOrder order={order} customer={customer} describedBy={`order-${order.id}`} />
+          )}
         </li>
       ))}
     </ul>

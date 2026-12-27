@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-import { orderIdFor, orderOne } from '@/api/orders'
+import { cancelOrder, orderIdFor, orderOne } from '@/api/orders'
 import { CustomerContext, type Customer } from '@/customer/customer'
 import { server } from '@/test/setup'
 
@@ -25,6 +25,7 @@ const lamp = {
 const order = {
   id: 'o1',
   placedAt: '2026-12-26T12:00:00Z',
+  cancelledAt: null,
   total: 20,
   currency: 'USD',
   lines: [{ productId: 'lamp', productName: 'Lamp', quantity: 1, unitPrice: 20 }],
@@ -262,4 +263,80 @@ it.each([
   show({ status }, <Orders />)
 
   expect(screen.getByRole('status')).toHaveTextContent(text)
+})
+
+const cancelled = { ...order, cancelledAt: '2026-12-26T13:00:00Z' }
+
+it('cancels an order after asking once, and then shows it as cancelled', async () => {
+  let authorization: string | null = null
+  server.use(
+    http.get('/api/v1/orders', () => HttpResponse.json([order])),
+    http.post('/api/v1/orders/o1/cancel', ({ request }) => {
+      authorization = request.headers.get('Authorization')
+      server.use(http.get('/api/v1/orders', () => HttpResponse.json([cancelled])))
+      return HttpResponse.json(cancelled)
+    }),
+  )
+  const user = show(signedIn, <Orders />)
+
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+  expect(authorization).toBeNull()
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByText('Cancelled')).toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(authorization).toBe('Bearer the-token')
+})
+
+// A request that no test expected is an error, so this fails if a double click cancels.
+it('keeps the order after a double click', async () => {
+  server.use(http.get('/api/v1/orders', () => HttpResponse.json([order])))
+  const user = show(signedIn, <Orders />)
+
+  await user.dblClick(await screen.findByRole('button', { name: 'Cancel order' }))
+
+  expect(screen.getByRole('button')).toHaveTextContent('Cancel order')
+})
+
+it('repeats a cancellation when the answer gets lost, and says so when none comes', async () => {
+  let calls = 0
+  server.use(
+    http.get('/api/v1/orders', () => HttpResponse.json([order])),
+    http.post('/api/v1/orders/o1/cancel', () => {
+      calls++
+      return HttpResponse.error()
+    }),
+  )
+  const user = show(signedIn, <Orders />)
+
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('You can safely try again')
+  expect(calls).toBe(3)
+  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
+})
+
+it('forgets a customer whose token ran out before they cancelled', async () => {
+  server.use(
+    http.get('/api/v1/orders', () => HttpResponse.json([order])),
+    http.post('/api/v1/orders/o1/cancel', () => HttpResponse.json({ message: 'Unauthorized' }, { status: 401 })),
+  )
+  const user = show(signedIn, <Orders />)
+
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  await waitFor(() => {
+    expect(forget).toHaveBeenCalled()
+  })
+})
+
+it('uses a new ID after an unanswered order was cancelled from the list', async () => {
+  const id = orderIdFor('lamp')
+  server.use(http.post('/api/v1/orders/:id/cancel', () => HttpResponse.json({ ...cancelled, id })))
+
+  await cancelOrder('the-token', { ...order, id })
+
+  expect(orderIdFor('lamp')).not.toBe(id)
 })

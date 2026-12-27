@@ -55,7 +55,12 @@ internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock s
         // the first one's products above, and by now the first is saved.
         if (await context.Orders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, ct) is { } earlier)
         {
-            return IsSame(earlier, customerId, quantities) ? new(OrderDto.From(earlier)) : IdIsTaken;
+            if (!IsSame(earlier, customerId, quantities)) return IdIsTaken;
+
+            // A late retry must not look like a new order. The store then uses a new ID for the next one.
+            return earlier.CancelledAt is null
+                ? new(OrderDto.From(earlier))
+                : new(null, "You cancelled this order. To have it after all, order again.");
         }
 
         if (products is null)

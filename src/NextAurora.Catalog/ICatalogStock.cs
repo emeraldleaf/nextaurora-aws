@@ -12,6 +12,12 @@ public interface ICatalogStock
     /// <param name="quantities">Product ID to how many.</param>
     /// <returns>The products at today's name and price, or null when any is unknown or short. Then nothing changed.</returns>
     Task<IReadOnlyList<ReservedProduct>?> ReserveAsync(IReadOnlyDictionary<Guid, int> quantities, DbTransaction transaction, CancellationToken ct);
+
+    /// <summary>
+    /// Puts products back in stock inside the caller's transaction. It cannot tell whether that already
+    /// happened, so the caller makes sure to ask only once. A product that is gone is skipped.
+    /// </summary>
+    Task ReturnAsync(IReadOnlyDictionary<Guid, int> quantities, DbTransaction transaction, CancellationToken ct);
 }
 
 public sealed record ReservedProduct(Guid Id, string Name, decimal Price, string Currency, int Quantity);

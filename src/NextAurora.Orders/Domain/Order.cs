@@ -1,8 +1,8 @@
 namespace NextAurora.Orders.Domain;
 
 /// <summary>
-/// What a customer ordered. It never changes afterwards, and keeps each product's name and price as
-/// they were, whatever happens to the catalog later.
+/// What a customer ordered. It keeps each product's name and price as they were, whatever happens to
+/// the catalog later. The only thing that can still happen to it is that the customer cancels it.
 /// </summary>
 internal sealed class Order
 {
@@ -13,6 +13,7 @@ internal sealed class Order
     public string Currency { get; private set; } = "";
     public decimal Total { get; private set; }
     public DateTime PlacedAt { get; private set; }
+    public DateTime? CancelledAt { get; private set; }
     public IReadOnlyList<OrderLine> Lines => _lines;
 
     private Order() { }
@@ -34,6 +35,15 @@ internal sealed class Order
         };
         order._lines.AddRange(lines);
         return order;
+    }
+
+    public void Cancel()
+    {
+        // The stock goes back with this, and must do so only once.
+        if (CancelledAt is not null)
+            throw new InvalidOperationException("The order is already cancelled.");
+
+        CancelledAt = DateTime.UtcNow;
     }
 }
 

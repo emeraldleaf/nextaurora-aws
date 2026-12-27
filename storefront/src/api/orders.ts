@@ -6,6 +6,7 @@ import { ApiError, request } from './client'
 export interface Order {
   id: string
   placedAt: string
+  cancelledAt: string | null
   total: number
   currency: string
   lines: { productId: string; productName: string; quantity: number; unitPrice: number }[]
@@ -43,19 +44,31 @@ export function orderIdFor(productId: string) {
   return id
 }
 
+// Another click may have been answered first, and a newer order may have started since.
+function forgetOrder(productId: string, id: string) {
+  if (window.sessionStorage.getItem(key(productId)) === id) window.sessionStorage.removeItem(key(productId))
+}
+
+/** Cancelling the same order again gives the same answer, so this is safe to repeat. */
+export async function cancelOrder(token: string, { id }: Order) {
+  const order = await request<Order>(`/api/v1/orders/${id}/cancel`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  // Its answer may never have come. The next click on "Order one" is for a new order.
+  for (const { productId } of order.lines) forgetOrder(productId, id)
+  return order
+}
+
 /** Places an order for one. Every repeat must pass the same ID, so choose it once per click. */
 export async function orderOne(token: string, productId: string, id: string) {
-  // Another click may have been answered first, and a newer order may have started since.
-  const forget = () => {
-    if (window.sessionStorage.getItem(key(productId)) === id) window.sessionStorage.removeItem(key(productId))
-  }
   try {
     const order = await placeOrder(token, id, [{ productId, quantity: 1 }])
-    forget()
+    forgetOrder(productId, id)
     return order
   } catch (error) {
     // The store said no, so there is no order with this ID. A 401 or 429 comes before the store.
-    if (error instanceof ApiError && [400, 409].includes(error.status)) forget()
+    if (error instanceof ApiError && [400, 409].includes(error.status)) forgetOrder(productId, id)
     throw error
   }
 }

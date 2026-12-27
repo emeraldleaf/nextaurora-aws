@@ -66,6 +66,13 @@ internal sealed class Product
         AdjustStock(StockQuantity - quantity);
     }
 
+    public void Restock(int quantity)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+
+        AdjustStock(StockQuantity + quantity);
+    }
+
     public void AdjustStock(int quantity)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(quantity);
