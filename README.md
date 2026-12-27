@@ -1,8 +1,34 @@
+<div align="center">
+
+<a href="https://d38yluonbynlm6.cloudfront.net"><img src="docs/banner.jpg" alt="NextAurora on AWS. An online store as a modular monolith, in front of an aurora. The live store's product page is on the right."></a>
+
 # NextAurora on AWS
 
-An online store built as a modular monolith: one .NET 10 app on AWS Lambda, behind API Gateway, with PostgreSQL on RDS. The store's pages are a React app on S3 and CloudFront. Terraform defines the infrastructure and GitHub Actions deploys it. Customers sign in through Amazon Cognito, with a code from an authenticator app. GitHub signs in to AWS with OIDC, so no AWS keys are stored anywhere.
+**An online store in one .NET 10 app on AWS Lambda, with walls between its modules.**<br>
+Customers sign in with an authenticator app, order, and change their minds.<br>
+However many copies of the app run at once, the last item is sold once.
 
-It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora), which runs the same store as five microservices.
+[![deploy](https://github.com/emeraldleaf/nextaurora-aws/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/emeraldleaf/nextaurora-aws/actions/workflows/deploy.yml)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=emeraldleaf_nextaurora-aws&metric=alert_status)](https://sonarcloud.io/dashboard?id=emeraldleaf_nextaurora-aws)
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](src)
+[![Terraform](https://img.shields.io/badge/Terraform-AWS-844FBA?logo=terraform&logoColor=white)](infra)
+[![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](infra/app/modules/database)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+**[Open the live store](https://d38yluonbynlm6.cloudfront.net)** · [How it works](#how-it-works) · [Tests](#how-it-is-tested) · [Security](#security) · [Run it locally](#run-it-locally) · [Deploy your own](#first-deployment)
+
+</div>
+
+## What to look at
+
+| Question | Answer | Where |
+| --- | --- | --- |
+| Can it oversell? | No. 32 orders sent at once to two copies of the app, for the last 12 items, sold exactly 12 | [Signing in and ordering](#signing-in-and-ordering) |
+| What if a click is sent twice? | The same order sent 40 times at once was placed once, and 40 cancellations returned the stock once | [The picture](docs/order-once.excalidraw.svg) |
+| Who can deploy? | Only `main`, after its checks pass. No AWS keys are stored, and a pull request can only read AWS | [Security](#security) |
+| Is it one big ball of code? | No. Tests stop the build when a module reaches past another one's front door | [The code](#how-the-code-is-organized) |
+| What does it cost? | About $29 a month with the database on. One setting turns that off | [The database](#turn-the-database-on) |
+| Why not microservices? | One team and one database do not need them. [NextAurora](https://github.com/emeraldleaf/NextAurora) runs the same store as five services, to compare | [The modules](docs/modular-monolith.excalidraw.svg) |
 
 ## Status
 
@@ -159,6 +185,21 @@ There are two folders because a deployment must not be able to change its own pe
 ![NextAurora is a modular monolith. One application, deployed as one package, holds the Orders and Catalog modules. Orders reaches Catalog only through ICatalogStock, with a method call. Both use one PostgreSQL database, each with its own schema, and one transaction covers both. Numbered steps follow an order from sign-in to commit.](docs/modular-monolith.excalidraw.svg)
 
 Each module is its own project with one public class, such as `CatalogModule`, and at most a small contract for the others, such as `ICatalogStock` and what it returns. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
+
+## How it is tested
+
+Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](https://testcontainers.com) starts in Docker. A fake database could not run the tests that matter most here, because it has no row locks.
+
+| Kind | What it proves | Tests |
+| --- | --- | --- |
+| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order | 38 |
+| Unit | The product's own rules, with no database | 7 |
+| Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
+| Health | The API starts and answers without a database | 1 |
+| Store | What a customer sees and clicks, including a retry after no answer | 41 |
+| Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 18 |
+
+Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
 
 ## Run it locally
 
