@@ -304,7 +304,7 @@ The first limit is low on purpose, to keep a flood of requests from costing mone
 
 You need the .NET 10 SDK, Docker, and Node.js: 22.13 or later in the 22 series, or 24 or later. You do not need an AWS account.
 
-**In VS Code**, install the C# extension it recommends, press F5 and choose **Store and API**. That starts the database, the API and the store, and opens the store in Chrome. Breakpoints work in the C# and in the TypeScript.
+**In VS Code**, install the C# extension it recommends, press F5 and choose **Store and API**. That starts the database, the API and the store, and opens the store in Chrome. Breakpoints work in the C# and in the TypeScript. [Debug the store](docs/debugging.md) shows how to place one and follow an order through the code.
 
 **In a terminal**, start the database and the API:
 

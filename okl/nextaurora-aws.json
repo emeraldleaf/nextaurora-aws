@@ -186,6 +186,28 @@
     "move a check in PlaceOrder before the stock is reserved"
    ],
    "found_by": "Security review of the order endpoints; One_customer_cannot_take_everything and Many_orders_at_once_do_not_get_around_the_limit in tests/NextAurora.Tests/OrderEndpointTests.cs (2026-12-27)"
+  },
+  {
+   "key": "breakpoint_inside_a_transaction",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,method",
+   "title": "A pause at a breakpoint inside a database transaction looks like a stalled client, and the idle limit ends it",
+   "body": "why: idle_in_transaction_session_timeout counts the time between two statements, and PostgreSQL cannot tell a frozen program from a person reading a variable. With a limit of 5 seconds, a pause of 6.5 seconds after the stock was reserved made the next query fail with 25P03 (terminating connection due to idle-in-transaction timeout), and PlaceOrder answered 500. Everything was rolled back. The execution strategy did not run it again: the pause happened once although the next run would have worked. Each statement starts the time again, so stop, look and continue, or read what you need before the transaction begins. An API client that repeats a 500 makes the breakpoint stop again, which looks like a second click.",
+   "symptom": "stepping slowly through a handler ends in a 500 and 25P03, and the same code works at full speed",
+   "fix": "look around before BeginTransaction, or give the limit a longer value on a developer's machine only",
+   "aliases": [
+    "idle_in_transaction_session_timeout",
+    "25P03",
+    "debugging a transaction"
+   ],
+   "triggers": [
+    "debug code that runs in a transaction",
+    "write a debugging guide",
+    "set idle_in_transaction_session_timeout"
+   ],
+   "found_by": "A 6.5 second delay after ReserveAsync in PlaceOrder.cs, against a real PostgreSQL (2026-12-27)"
   }
  ],
  "edges": []
