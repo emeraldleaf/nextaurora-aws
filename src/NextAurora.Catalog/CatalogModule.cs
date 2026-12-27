@@ -37,8 +37,8 @@ public static class CatalogModule
             await handler.HandleAsync(id, ct) is { } product ? Results.Ok(product) : Results.NotFound());
 
         products.MapGet("/search", async (string query, SearchProductsHandler handler, CancellationToken ct, int page = 1, int pageSize = Paging.DefaultSize) =>
-            query.Length > SearchProductsHandler.MaxQueryLength
-                ? Results.Problem($"Search is limited to {SearchProductsHandler.MaxQueryLength} characters.", statusCode: StatusCodes.Status400BadRequest)
+            SearchProductsHandler.FindProblem(query) is { } problem
+                ? Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest)
                 : Results.Ok(await handler.HandleAsync(query, new Paging(page, pageSize), ct)));
 
         return app;

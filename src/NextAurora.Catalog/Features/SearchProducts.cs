@@ -9,6 +9,16 @@ internal sealed class SearchProductsHandler(CatalogDbContext context)
 
     private const string Escape = "\\";
 
+    /// <summary>Says why a search cannot run, or returns null if it can.</summary>
+    public static string? FindProblem(string query) => query switch
+    {
+        { Length: > MaxQueryLength } => $"Search is limited to {MaxQueryLength} characters.",
+
+        // PostgreSQL cannot store this character in text, so it refuses the whole query.
+        _ when query.Contains('\0', StringComparison.Ordinal) => "Search text cannot contain a null character.",
+        _ => null,
+    };
+
     public async Task<List<ProductDto>> HandleAsync(string query, Paging paging, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(query))

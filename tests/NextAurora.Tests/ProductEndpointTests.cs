@@ -99,6 +99,14 @@ public sealed class ProductEndpointTests(StoreFixture store) : IClassFixture<Sto
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task Search_rejects_a_null_character()
+    {
+        var response = await store.Client.GetAsync(new Uri($"{Products}/search?query=lap%00top", UriKind.Relative));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
     private Task<List<ProductDto>> SearchAsync(string query) =>
         GetAsync($"{Products}/search?query={Uri.EscapeDataString(query)}");
 
