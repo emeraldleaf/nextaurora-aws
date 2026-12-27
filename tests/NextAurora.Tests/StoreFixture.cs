@@ -63,6 +63,9 @@ public sealed class StoreFixture : IAsyncLifetime
         }
     }
 
+    /// <summary>The API's own way into the database, with the limits it sets on every connection.</summary>
+    internal NpgsqlDataSource Database => _factory!.Services.GetRequiredService<NpgsqlDataSource>();
+
     internal async Task<Product> AddProductAsync(string name, string category = "Test category", int stock = 10, string currency = "USD")
     {
         await using var scope = _factory!.Services.CreateAsyncScope();

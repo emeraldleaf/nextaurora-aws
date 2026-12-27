@@ -44,6 +44,18 @@ public sealed class DatabaseSignInTests(StoreFixture store) : IClassFixture<Stor
         }
     }
 
+    // The orders tests show what the limit does. This one shows that the connection used on AWS has it.
+    [Fact]
+    public async Task A_stalled_transaction_ends_after_five_seconds()
+    {
+        using var secrets = new FakeSecrets { Password = new NpgsqlConnectionStringBuilder(store.ConnectionString).Password! };
+        var connectionString = new NpgsqlConnectionStringBuilder(store.ConnectionString) { Password = null };
+        await using var database = Database.FromSecret(connectionString.ConnectionString, SecretArn, secrets);
+
+        await using var command = database.CreateCommand("SHOW idle_in_transaction_session_timeout");
+        (await command.ExecuteScalarAsync()).Should().Be("5s");
+    }
+
     private static async Task ExecuteAsync(NpgsqlDataSource database, string sql)
     {
         await using var command = database.CreateCommand(sql);

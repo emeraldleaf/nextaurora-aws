@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using AwesomeAssertions;
 using NextAurora.Catalog.Domain;
 using NextAurora.Orders.Features;
+using Npgsql;
 using Xunit;
 
 namespace NextAurora.Tests;
@@ -135,6 +136,25 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
 
         await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
         (await store.GetStockAsync(product.Id)).Should().Be(3);
+    }
+
+    // A function that freezes halfway through an order must not keep everyone else from the product.
+    [Fact]
+    public async Task An_order_does_not_wait_forever_for_a_frozen_one()
+    {
+        var product = await store.AddProductAsync("Frozen", stock: 5);
+        await using var frozen = await store.Database.OpenConnectionAsync();
+        await using var transaction = await frozen.BeginTransactionAsync();
+        await using var take = new NpgsqlCommand("""UPDATE catalog."Products" SET "StockQuantity" = 0 WHERE "Id" = @id""", frozen, transaction);
+        take.Parameters.AddWithValue("id", product.Id);
+        await take.ExecuteNonQueryAsync();
+
+        await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
+
+        // When it wakes up, it is too late to save anything.
+        var wakeUp = async () => await transaction.CommitAsync();
+        await wakeUp.Should().ThrowAsync<NpgsqlException>();
+        (await store.GetStockAsync(product.Id)).Should().Be(4);
     }
 
     [Fact]

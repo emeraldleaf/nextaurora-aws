@@ -918,7 +918,7 @@
    "repo": "nextaurora-aws",
    "tags": "terraform,aws,security",
    "title": "Work out a CI role's permissions from the provider's source and AWS's service reference, not from the resource's name",
-   "body": "One Terraform resource calls several AWS actions, and some are not obvious: aws_cognito_user_pool also calls GetUserPoolMfaConfig and SetUserPoolMfaConfig. The provider's source at the pinned version shows each call (github.com/hashicorp/terraform-provider-aws, internal/service/<service>/<resource>.go, search for conn.). The JSON at servicereference.us-east-1.amazonaws.com/v1/<service>/<service>.json shows which of them accept a resource ARN. An empty resource list means the action only works with Resource \"*\".",
+   "body": "One Terraform resource calls several AWS actions, and some are not obvious: aws_cognito_user_pool also calls GetUserPoolMfaConfig and SetUserPoolMfaConfig. The provider's source at the pinned version shows each call (github.com/hashicorp/terraform-provider-aws, internal/service/<service>/<resource>.go, search for conn.). The JSON at servicereference.us-east-1.amazonaws.com/v1/<service>/<service>.json shows which of them accept a resource ARN. An empty resource list means the action only works with Resource \"*\". Follow the helpers that Read calls, not only its first call. A deployment that creates a resource does not prove the read permissions: some calls happen only when a later plan refreshes it. So run a plan with the CI role right after the first deployment.",
    "symptom": "a first deployment stops on AccessDenied for an action nobody listed, or a policy uses * where an ARN would work",
    "fix": "list the conn. calls of each resource at the pinned provider version, then look each one up in the service reference JSON",
    "aliases": [
@@ -931,7 +931,7 @@
     "AccessDenied during terraform apply",
     "write a least-privilege policy for terraform plan"
    ],
-   "found_by": "terraform-provider-aws v6.75.0 source and the AWS service reference for cognito-idp (read 2026-12-26)"
+   "found_by": "terraform-provider-aws v6.75.0 source and the AWS service reference for cognito-idp (read 2026-12-26); managed_login_branding.go at v6.75.0, whose Read also calls ListUserPoolClients: the first deployment passed and the next plan failed (2026-12-27)"
   },
   {
    "key": "cognito_terraform_permissions",
@@ -940,7 +940,7 @@
    "repo": "nextaurora-aws",
    "tags": "terraform,aws,security",
    "title": "Cognito in Terraform: CreateUserPool and DescribeUserPoolDomain need Resource *, everything else can be limited to userpool ARNs",
-   "body": "Pool, client, domain and managed login branding are all authorized on arn:aws:cognito-idp:<region>:<account>:userpool/<id>. The ID is random, so CI can only name userpool/*. CreateUserPool and DescribeUserPoolDomain accept no resource at all. A plan reads with DescribeUserPool, GetUserPoolMfaConfig, DescribeUserPoolClient, DescribeUserPoolDomain, DescribeManagedLoginBranding and DescribeManagedLoginBrandingByClient. An apply also needs SetUserPoolMfaConfig when MFA is on.",
+   "body": "Pool, client, domain and managed login branding are all authorized on arn:aws:cognito-idp:<region>:<account>:userpool/<id>. The ID is random, so CI can only name userpool/*. CreateUserPool and DescribeUserPoolDomain accept no resource at all. A plan reads with DescribeUserPool, GetUserPoolMfaConfig, DescribeUserPoolClient, DescribeUserPoolDomain, DescribeManagedLoginBranding, DescribeManagedLoginBrandingByClient and ListUserPoolClients (the branding resource lists the pool's clients to find its own). An apply also needs SetUserPoolMfaConfig when MFA is on.",
    "symptom": "terraform apply on aws_cognito_user_pool fails on SetUserPoolMfaConfig, or a plan fails on DescribeUserPoolDomain although userpool/* is allowed",
    "fix": "allow CreateUserPool and DescribeUserPoolDomain on *, and the other cognito-idp actions on userpool/*",
    "aliases": [
@@ -951,7 +951,7 @@
     "create a Cognito user pool with Terraform from CI",
     "write the permissions for sign-in"
    ],
-   "found_by": "AWS service reference for cognito-idp and terraform-provider-aws v6.75.0, internal/service/cognitoidp (read 2026-12-26)"
+   "found_by": "AWS service reference for cognito-idp and terraform-provider-aws v6.75.0, internal/service/cognitoidp (read 2026-12-26); ListUserPoolClients: the plan of pull request 17 failed without it (2026-12-27)"
   },
   {
    "key": "cognito_require_a_scope",
@@ -1206,6 +1206,50 @@
     "return the earlier result for an idempotency key"
    ],
    "found_by": "planning Cancel order; PlaceOrder.cs and A_late_copy_of_a_cancelled_order_does_not_bring_it_back (2026-12-27)"
+  },
+  {
+   "key": "tf_provider_source_is_for_reading",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Read the AWS provider's source for facts, at the version you use, but do not copy code from it",
+   "body": "The source is the best place to see which AWS calls a resource makes. Read it at the tag in .terraform.lock.hcl, because main can differ. It is not a model to copy: its files say 'DONOTCOPY: Copying old resources spreads bad habits. Use skaff instead.' That note is for people who add resources to the provider, and skaff is the tool that generates a new one for them. The files are under MPL-2.0, so copied code brings license duties with it.",
+   "symptom": "a conclusion about the provider rests on main while the project pins an older version, or provider code is pasted into a project",
+   "fix": "open github.com/hashicorp/terraform-provider-aws at the tag you use, note the facts and cite the file; to contribute a resource, generate it with skaff",
+   "aliases": [
+    "DONOTCOPY",
+    "skaff",
+    "MPL-2.0 provider code"
+   ],
+   "triggers": [
+    "read the terraform-provider-aws source",
+    "write or contribute a Terraform provider resource"
+   ],
+   "found_by": "internal/service/cognitoidp/managed_login_branding.go at v6.75.0, file header (read 2026-12-27)"
+  },
+  {
+   "key": "pg_limit_stalled_transactions",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet",
+   "title": "Limit idle transactions: a frozen client keeps its row locks, for 24 hours by default on RDS",
+   "body": "PostgreSQL frees locks when a connection closes, but a client that freezes or vanishes without closing it keeps them. RDS for PostgreSQL sets idle_in_transaction_session_timeout to 86400000 ms. With a limit of a few seconds, PostgreSQL ends the stalled session, undoes its work and refuses its late commit. That is why a row lock needs no fencing token, unlike a Redis lock with a timer. Set it per connection, for example Options = \"-c idle_in_transaction_session_timeout=5000\" in Npgsql. It must be longer than the slowest gap between two statements, including a cold start.",
+   "symptom": "every order for one product times out while the rest of the store works, and pg_stat_activity shows a session 'idle in transaction'",
+   "fix": "set idle_in_transaction_session_timeout to a few seconds on the application's connections, and test it with a transaction that holds a lock and goes quiet",
+   "aliases": [
+    "idle in transaction",
+    "lock never released",
+    "distributed lock lease expiry",
+    "fencing token"
+   ],
+   "triggers": [
+    "use SELECT FOR UPDATE from Lambda",
+    "choose between a row lock and a distributed lock",
+    "a crashed worker still holds a lock"
+   ],
+   "found_by": "describe-db-parameters on default.postgres18; An_order_does_not_wait_forever_for_a_frozen_one fails without the limit (2026-12-27)"
   }
  ],
  "edges": []

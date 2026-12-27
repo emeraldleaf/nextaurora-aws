@@ -23,8 +23,8 @@ internal static class Database
 
         return services.AddSingleton(provider => configuration["Database:SecretArn"] is { Length: > 0 } secretArn
             ? FromSecret(ForRds(configuration["Database:Host"]), secretArn, provider.GetRequiredService<IAmazonSecretsManager>())
-            : NpgsqlDataSource.Create(configuration.GetConnectionString("nextaurora")
-                ?? throw new InvalidOperationException("Set ConnectionStrings:nextaurora, or Database:Host and Database:SecretArn.")));
+            : NpgsqlDataSource.Create(LimitStalls(configuration.GetConnectionString("nextaurora")
+                ?? throw new InvalidOperationException("Set ConnectionStrings:nextaurora, or Database:Host and Database:SecretArn."))));
     }
 
     /// <summary>
@@ -32,7 +32,7 @@ internal static class Database
     /// every seven days, and the pool means a warm function rarely opens a second connection.
     /// </summary>
     internal static NpgsqlDataSource FromSecret(string connectionString, string secretArn, IAmazonSecretsManager secrets) =>
-        new NpgsqlDataSourceBuilder(connectionString)
+        new NpgsqlDataSourceBuilder(LimitStalls(connectionString))
             .UsePasswordProvider(
                 _ => throw new NotSupportedException("Open database connections asynchronously."),
                 async (_, ct) =>
@@ -61,4 +61,13 @@ internal static class Database
         Timeout = 4,
         CommandTimeout = 4,
     }.ConnectionString;
+
+    // A function that freezes halfway through an order still holds its locks, and RDS would let it keep
+    // them for 24 hours. After five seconds without a word, PostgreSQL ends the transaction and frees them.
+    private static string LimitStalls(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        builder.Options = $"{builder.Options} -c idle_in_transaction_session_timeout=5000".TrimStart();
+        return builder.ConnectionString;
+    }
 }
