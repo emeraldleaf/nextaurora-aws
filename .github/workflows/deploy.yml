@@ -183,10 +183,14 @@ jobs:
         run: |
           set -euo pipefail
           url=$(terraform output -raw api_url)
-          get() { curl --fail --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors "$url$1"; }
+          # Into a file, not a pipe: before a retry, curl can empty a file but cannot take back output.
+          answer=$(mktemp)
+          get() { curl --fail --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors --output "$answer" "$url$1"; }
           get /health
+          cat "$answer"
           if [ -n "$(terraform output -raw migrate_function)" ]; then
-            get "/api/v1/products?pageSize=1" | jq --exit-status 'length == 1'
+            get "/api/v1/products?pageSize=1"
+            jq --exit-status 'length == 1' "$answer"
           fi
       # The build puts a hash of the content in the names under assets, so browsers may keep those
       # for a year. index.html names the current ones, so it goes last and is checked every time.
@@ -204,10 +208,21 @@ jobs:
         run: |
           set -euo pipefail
           url=$(terraform output -raw store_url)
-          get() { curl --fail --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors "$url$1"; }
+          answer=$(mktemp)
+          get() { curl --fail --silent --show-error --max-time 30 --retry 5 --retry-delay 5 --retry-all-errors --output "$answer" "$url$1"; }
+          # CloudFront may still hand out the previous page for a second after the upload, so look again.
+          matches() {
+            for _ in 1 2 3 4 5; do
+              get "$1"
+              if cmp "$answer" "$2"; then return 0; fi
+              sleep 3
+            done
+            return 1
+          }
           cd ../../artifacts/store
-          get / | cmp - index.html
-          for file in assets/*; do get "/$file" | cmp - "$file"; done
+          matches / index.html
+          for file in assets/*; do matches "/$file" "$file"; done
           if [ -n "$(terraform -chdir="$GITHUB_WORKSPACE/infra/app" output -raw migrate_function)" ]; then
-            get "/api/v1/products?pageSize=1" | jq --exit-status 'length == 1'
+            get "/api/v1/products?pageSize=1"
+            jq --exit-status 'length == 1' "$answer"
           fi

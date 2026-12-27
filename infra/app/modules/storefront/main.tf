@@ -10,7 +10,7 @@
 # no CORS settings, which would otherwise have to list who may call it.
 
 # Terraform creates the bucket. The deployment uploads the pages, because they change with the code.
-resource "aws_s3_bucket" "this" {
+resource "aws_s3_bucket" "this" { # NOSONAR: no access logs, for the reason at CKV_AWS_18.
   #checkov:skip=CKV_AWS_18:The bucket only answers CloudFront, and its files are public pages.
   #checkov:skip=CKV_AWS_21:Git has every version of the pages. A deployment puts any of them back.
   #checkov:skip=CKV_AWS_144:The pages can be rebuilt from Git at any time.
@@ -112,10 +112,10 @@ locals {
   }
 }
 
-resource "aws_cloudfront_distribution" "this" {
+resource "aws_cloudfront_distribution" "this" { # NOSONAR: no access logs, for the reason at CKV_AWS_86.
   #checkov:skip=CKV_AWS_68:A web firewall costs at least $5 a month. It comes with sign-in, when there is something to guess.
   #checkov:skip=CKV2_AWS_47:Log4j is a Java library. This is .NET.
-  #checkov:skip=CKV_AWS_86:API Gateway already logs every API request. The rest is public pages.
+  #checkov:skip=CKV_AWS_86:API Gateway already logs every API request. The rest is public pages, and these logs would hold visitors' IP addresses.
   #checkov:skip=CKV_AWS_174:CloudFront's own certificate does not let us choose. A domain of our own would.
   #checkov:skip=CKV2_AWS_42:There is no domain of our own yet, so CloudFront's certificate is the right one.
   #checkov:skip=CKV_AWS_310:A second copy of the store would need a second region.

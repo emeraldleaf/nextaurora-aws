@@ -11,7 +11,14 @@ export function ProductBrowser() {
   // API Gateway allows about five requests a second for all visitors together, so search when the
   // typing pauses and not on every key.
   const search = useSettled(input.trim(), 300)
-  const { data: products, isError } = useQuery({ ...productsQuery(search), placeholderData: keepPreviousData })
+  const {
+    data: products,
+    isError,
+    isPlaceholderData,
+  } = useQuery({ ...productsQuery(search), placeholderData: keepPreviousData })
+  // The previous products stay on screen while a new search runs. An empty previous result must not:
+  // it would say that the new search found nothing, before the answer is there.
+  const isWaiting = !products || (isPlaceholderData && products.length === 0)
 
   return (
     <section className="mx-auto max-w-5xl p-6">
@@ -34,7 +41,7 @@ export function ProductBrowser() {
         <p role="alert" className="text-red-700">
           Couldn&apos;t load products. Please try again in a minute.
         </p>
-      ) : !products ? (
+      ) : isWaiting ? (
         <p role="status" className="text-zinc-600">
           Loading products…
         </p>
