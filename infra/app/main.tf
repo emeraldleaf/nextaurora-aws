@@ -7,7 +7,7 @@
 # GitHub Actions applies this folder on every push to main. The roles it uses to do that come from
 # ../bootstrap, which is applied by hand, so a deployment cannot give itself more access.
 #
-# For anyone new to Terraform:
+# How this file works:
 #   - "resource" is something to create and keep matching this code. "data" only looks something up.
 #   - The order of the blocks does not matter. When one block mentions another, such as
 #     module.database[0].host, Terraform creates the mentioned one first.
