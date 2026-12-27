@@ -385,7 +385,7 @@ Left out on purpose, and when to add it:
 | A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no payments to protect. Cognito already slows down guessing. It cannot attach to this type of API, but it can attach to CloudFront and to Cognito | Before the first real customer. The API's own address must then refuse requests that skip CloudFront |
 | Sending email through Amazon SES | Cognito's own sender is free but stops at 50 emails a day. Sign-up is open to all, so somebody could use those up, and new customers would then get no code | Before the first real customer |
 | A sign-in that survives a reload for more than an hour | It needs a server that holds the tokens. See [Signing in and ordering](#signing-in-and-ordering) | When it bothers customers |
-| A button to delete your own account | The owner does it when somebody asks: in the Cognito console, open the `nextaurora` user pool, find the person under **Users**, disable them, then delete them. Their orders stay under a random ID | Before the first real customer |
+| A button to delete your own account | The owner does it when somebody asks. See [Delete a customer's account](#delete-a-customers-account) | Before the first real customer |
 | Administrators | Nobody manages products in the store yet | With the first page for them |
 | Deletion protection and longer backups | The products are a demo that a new database starts with again, the orders are for show, and the database has an off switch | Before the first real customer, for the accounts and the database |
 
@@ -485,6 +485,12 @@ aws cognito-idp admin-delete-software-token --region us-east-2 \
 ```
 
 The next sign-in asks for the password and then shows how to set up a new app. The pool's ID is the last part of `issuer` in the store's `/config.json`.
+
+## Delete a customer's account
+
+First make sure that the person really owns the account, or anyone could have a stranger's account deleted. A sender's address can be faked, so write to the account's own email address and wait for a yes. Then open the `nextaurora` user pool in the Cognito console, find the person under **Users**, disable them, and delete them.
+
+That removes their email address, password and authenticator app. Their orders stay in the database under a random ID, as the store's page about data tells them.
 
 ## Turn the database on
 
