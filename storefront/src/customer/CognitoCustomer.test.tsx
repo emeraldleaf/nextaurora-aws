@@ -45,8 +45,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   window.history.replaceState(null, '', '/')
-  window.sessionStorage.clear()
   vi.restoreAllMocks()
+  window.sessionStorage.clear()
 })
 
 it('asks Cognito for a code, with proof that only this page can use it', async () => {
@@ -137,4 +137,25 @@ it('does not keep the page waiting for settings that never come', async () => {
 
   expect(await loadSignInConfig()).toBeNull()
   expect(limit).toHaveBeenCalledWith(5_000)
+})
+
+it('still shows the products, without sign-in, in a browser that blocks storage', async () => {
+  vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+    throw new DOMException('Access is denied for this document.', 'SecurityError')
+  })
+  const lamp = { id: 'lamp', name: 'Lamp', description: '', price: 20, currency: 'USD', category: 'Home', sellerId: 's', stockQuantity: 0, isAvailable: false }
+  server.use(
+    http.get('/config.json', () => HttpResponse.json(config)),
+    http.get('/api/v1/products', () => HttpResponse.json([lamp])),
+  )
+
+  // Without settings, main.tsx shows the store without a customer.
+  expect(await loadSignInConfig()).toBeNull()
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App />
+    </QueryClientProvider>,
+  )
+
+  expect(await screen.findByText('Lamp')).toBeInTheDocument()
 })

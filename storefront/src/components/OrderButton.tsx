@@ -25,18 +25,20 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
     },
   })
 
+  // Before the line below: a browser that blocks storage gets no sign-in, and would throw an error there.
+  if (customer.status !== 'signedIn' && customer.status !== 'signedOut') return null
+
   // An order without an answer may have taken the last one, so asking again must stay possible.
   const canOrder = product.isAvailable || hasUnansweredOrder(product.id)
   const label = product.isAvailable ? 'Order one' : 'Try order again'
 
-  if (customer.status === 'signedOut' && canOrder) {
-    return (
+  if (customer.status === 'signedOut') {
+    return canOrder ? (
       <button type="button" className={buttonStyle} onClick={customer.signIn}>
         Sign in to order
       </button>
-    )
+    ) : null
   }
-  if (customer.status !== 'signedIn') return null
 
   return (
     <div>
