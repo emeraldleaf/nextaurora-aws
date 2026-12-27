@@ -1,0 +1,4 @@
+{
+  // Without it, VS Code cannot debug the API.
+  "recommendations": ["ms-dotnettools.csharp"]
+}

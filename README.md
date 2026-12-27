@@ -296,23 +296,24 @@ Measured on December 27, 2026, without the generated migrations, the tests run 8
 | --- | --- | --- |
 | Requests to the API, for all customers together | 5 a second, after a burst of up to 10 | API Gateway may answer 429, and those requests never reach the app. AWS does not promise an exact cut-off. The store tries an order again with the same ID |
 | Copies of the function | 10 today, which is this AWS project's quota and not a limit of ours. A copy handles one request at a time | AWS refuses to start more, and the caller gets an error |
-| Database connections | 2 for each copy, so 20 with today's quota | With today's quota, there are never more copies than the database can serve. If AWS raises it, set `api_max_concurrency` |
+| Database connections | 2 for each copy, so 20 with today's quota | With today's quota, there are never more copies than the database can serve. Once AWS raises it to 120 or more, set `api_max_concurrency` to 20. AWS refuses that any earlier |
 
 The first limit is low on purpose, to keep a flood of requests from costing money. It is a setting. At 30 milliseconds a request, ten copies could answer about 300 a second, but that is arithmetic: nobody has put a load on the live store to find out. What the tests do prove is that a crowd cannot make it wrong. Customers racing for the last item, repeated clicks and dead connections never sell an item twice.
 
 ## Run it locally
 
-You need the .NET 10 SDK and PostgreSQL.
+You need the .NET 10 SDK, Docker, and Node.js: 22.13 or later in the 22 series, or 24 or later. You do not need an AWS account.
+
+**In VS Code**, install the C# extension it recommends, press F5 and choose **Store and API**. That starts the database, the API and the store, and opens the store in Chrome. Breakpoints work in the C# and in the TypeScript.
+
+**In a terminal**, start the database and the API:
 
 ```bash
-docker run -d --name nextaurora-db -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:18-alpine
+docker compose up -d --wait
 dotnet run --project src/NextAurora.Api
-curl "http://localhost:5080/api/v1/products?pageSize=3"
 ```
 
-The app creates its tables and sample products on startup, in Development only.
-
-With the API running, start the store in a second terminal. You need Node.js 22.13 or later in the 22 series, or 24 or later.
+Then the store, in a second one:
 
 ```bash
 cd storefront
@@ -320,9 +321,20 @@ npm ci
 npm run dev
 ```
 
-It passes `/api` on to the API, as CloudFront does on AWS. There is no Cognito or API Gateway on your machine, so both sides treat you as one made-up customer who is always signed in. The API does that in Development only, and a build of the store leaves it out. `npm test` and `npm run lint` need no API.
+The store is at `http://localhost:5173`, and the API at `http://localhost:5080`. The app creates its tables and sample products on startup, in Development only. `docker compose down` stops the database and keeps your data. Add `--volumes` to start over with the sample products.
 
-`dotnet test` starts its own PostgreSQL container. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. The tests create a separate database there and drop it afterwards.
+The store passes `/api` on to the API, as CloudFront does on AWS. There is no Cognito or API Gateway on your machine, so both sides treat you as one made-up customer who is always signed in. The API does that in Development only, and a build of the store leaves it out.
+
+There is no .NET Aspire here. It pays off when many services have to start together and find each other. This is one app and one database, and a short `compose.yaml` covers that.
+
+### Run the tests
+
+```bash
+dotnet test
+cd storefront && npm ci && npm test && npm run lint
+```
+
+The .NET tests start their own PostgreSQL container and remove it afterwards, here and in CI, so they never touch your local data. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example to `Host=localhost;Port=5433;Username=postgres;Password=postgres` for the one above. The tests create a separate database there and drop it afterwards. The store's tests need neither the API nor Docker.
 
 ## Check the infrastructure
 

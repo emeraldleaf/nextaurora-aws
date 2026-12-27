@@ -1,0 +1,25 @@
+# The database for working on your own machine. Nothing here is used on AWS.
+#   docker compose up -d --wait    starts it
+#   docker compose down            stops it and keeps the data
+#   docker compose down --volumes  also deletes the data, so the next start begins with the sample products
+services:
+  database:
+    image: postgres:18-alpine # The same version as on RDS.
+    environment:
+      POSTGRES_DB: nextaurora
+      # Not a secret: the line below lets only this machine connect.
+      POSTGRES_PASSWORD: postgres
+    ports:
+      # 5433, because 5432 is often taken by a PostgreSQL that is already installed.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      # Over the network, because while it sets itself up PostgreSQL answers only inside the container.
+      test: pg_isready --host 127.0.0.1 --username postgres --dbname nextaurora
+      interval: 1s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  data:

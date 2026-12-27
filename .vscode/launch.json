@@ -1,0 +1,42 @@
+{
+  // Press F5. "Store and API" starts everything, and breakpoints work in the C# and in the TypeScript.
+  "version": "0.2.0",
+  "compounds": [
+    {
+      "name": "Store and API",
+      "configurations": ["API", "Store"],
+      "preLaunchTask": "prepare",
+      "stopAll": true
+    }
+  ],
+  "configurations": [
+    {
+      "name": "API",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build API",
+      "program": "${workspaceFolder}/src/NextAurora.Api/bin/Debug/net10.0/NextAurora.Api.dll",
+      "cwd": "${workspaceFolder}/src/NextAurora.Api",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5080"
+      }
+    },
+    {
+      "name": "Store",
+      "type": "node",
+      "request": "launch",
+      "preLaunchTask": "install store packages",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "${workspaceFolder}/storefront",
+      // Opens Chrome when the store is ready, with the debugger attached.
+      "serverReadyAction": {
+        "action": "debugWithChrome",
+        "pattern": "ready in",
+        "uriFormat": "http://localhost:5173",
+        "webRoot": "${workspaceFolder}/storefront"
+      }
+    }
+  ]
+}
