@@ -26,6 +26,18 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 
 The first run stopped on a missing permission, `apigateway:TagResource`, which AWS's own policy checker says does not exist. The [IAM policies](#iam-policies) section has the details.
 
+### The first request after a quiet period
+
+AWS starts a new copy of the function when none is running, and its first product request has the most to set up. Measured on AWS with several new copies at once:
+
+| Version | First product request |
+| --- | --- |
+| At first, with 512 MB | 8.1 seconds |
+| Compiled before deploying | 4.8 seconds |
+| And with 1024 MB, which also doubles the processor share | 2.3 seconds |
+
+Starting the copy adds about 0.4 seconds. Most of the time went to compiling code, not to the database. [Issue #5](https://github.com/emeraldleaf/nextaurora-aws/issues/5) has every measurement.
+
 ## How it works
 
 ![Overview. A browser calls API Gateway, which calls a Lambda function in a private network. The function uses PostgreSQL and reads its password from Secrets Manager. GitHub Actions deploys everything with Terraform. A CloudWatch alarm emails the owner about failures.](docs/overview.excalidraw.svg)
@@ -130,6 +142,27 @@ terraform -chdir=app test
 The tests in `infra/app/tests` use made-up providers, so they create nothing and cost nothing. They turn the database and the alarm on and off, and check what each module promises. They cannot show that AWS accepts the settings or that the IAM policies allow enough. Only a real deployment does, so each one ends by calling the API.
 
 A Checkov finding this project accepts has a `checkov:skip` comment with the reason, next to the resource.
+
+## Security
+
+| Risk | What limits it |
+| --- | --- |
+| Someone steals an AWS key | There is none to steal. GitHub Actions signs in with a token that lasts an hour at most, and functions get short-lived credentials from AWS |
+| Bad code reaches AWS | A GitHub rule lets `main` accept only commits that passed the tests, the security scan and `terraform plan`. A pull request can only read AWS |
+| A deployment gives itself more access | It cannot change its own roles, and every function role must carry a [permissions boundary](#iam-policies) |
+| Someone reaches the database | It has no public address, and its firewall only lets the functions in. Storage and connections are encrypted |
+| The database password leaks | AWS creates it and changes it every seven days. It is not in the code, the settings or Terraform's state |
+| Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
+| A flood of requests | AWS blocks common network attacks at no charge. API Gateway also allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
+| Failures nobody notices | An alarm sends an email after any 5xx error |
+
+Left out on purpose, and when to add it:
+
+| Not here | Why not yet | When |
+| --- | --- | --- |
+| Sign-in and MFA | The catalog is public and read-only, so there is nothing to sign in for | With orders. Amazon Cognito issues the tokens and API Gateway checks them before the function starts. MFA required for administrators, optional for shoppers |
+| A web application firewall (AWS WAF) | It costs about $7 a month or more, and there are no accounts or payments to protect. It also cannot attach to this type of API, so it needs CloudFront in front | With sign-in. The API's own address must then refuse requests that skip CloudFront |
+| Deletion protection and longer backups | The data is a demo that the migrations put back, and the database has an off switch | Before the first real order |
 
 ## IAM policies
 
