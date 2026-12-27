@@ -65,7 +65,7 @@ flowchart TB
     pr -->|review and merge| main
 ```
 
-GitHub gets temporary credentials for `ci-plan` or `ci-apply` by showing AWS a signed token that says which repository and event it runs for. Only a push to `main` can use `ci-apply`. If a step fails, the ones after it do not run, and nothing is rolled back. While the database is off, there is no migrate function, so that step does nothing.
+GitHub gets temporary credentials for `ci-plan` or `ci-apply` by showing AWS a signed token that names the repository, and either the branch or that it is a pull request. AWS accepts `ci-apply` only for a run on `main`, and the workflow uses it only after a push. If a step fails, the ones after it do not run, and nothing is rolled back. While the database is off, there is no migrate function, so that step does nothing.
 
 ### An alarm
 
