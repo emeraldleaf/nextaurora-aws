@@ -26,6 +26,58 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 
 The first run stopped on a missing permission, `apigateway:TagResource`, which AWS's own policy checker says does not exist. The [IAM policies](#iam-policies) section has the details.
 
+## How it works
+
+### A request
+
+```mermaid
+flowchart LR
+    browser([Browser]) -->|HTTPS| gateway[API Gateway]
+    gateway -->|listed routes only| api
+
+    subgraph network [Private network, no internet access]
+        api[API function<br/>.NET 10 on Lambda]
+        database[(PostgreSQL<br/>on RDS)]
+        endpoint[Secrets Manager<br/>endpoint]
+        api -->|port 5432| database
+        api -->|port 443| endpoint
+    end
+
+    endpoint --> secret[Secrets Manager<br/>database password]
+```
+
+API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and only `/health` exists.
+
+### A deployment
+
+```mermaid
+flowchart TB
+    subgraph pr [Pull request: can only read AWS]
+        direction LR
+        check1[Run the tests<br/>and checks] --> plan[terraform plan<br/>as ci-plan]
+    end
+
+    subgraph main [Push to main: can change AWS]
+        direction LR
+        check2[Run the tests<br/>and checks] --> apply[terraform plan<br/>and apply<br/>as ci-apply] --> migrate[Invoke the<br/>migrate function] --> call[Call the API]
+    end
+
+    pr -->|review and merge| main
+```
+
+GitHub gets temporary credentials for `ci-plan` or `ci-apply` by showing AWS a signed token that says which repository and event it runs for. Only a push to `main` can use `ci-apply`. If a step fails, the ones after it do not run, and nothing is rolled back. While the database is off, there is no migrate function, so that step does nothing.
+
+### An alarm
+
+```mermaid
+flowchart LR
+    error[A request gets<br/>a 5xx error] --> count[API Gateway<br/>counts it]
+    count --> alarm[CloudWatch alarm<br/>1 or more in 5 minutes]
+    alarm --> topic[SNS topic] --> email([Email])
+```
+
+API Gateway does the counting, so the alarm also covers failures the code never sees, such as a function that crashes or runs out of time.
+
 ## How the code is organized
 
 | Path | What it holds |
