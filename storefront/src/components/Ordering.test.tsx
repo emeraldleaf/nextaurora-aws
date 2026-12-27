@@ -33,8 +33,9 @@ const order = {
 
 const signIn = vi.fn()
 const forget = vi.fn()
+const getToken = () => Promise.resolve('the-token')
 const signedOut: Customer = { status: 'signedOut', failed: false, signIn }
-const signedIn: Customer = { status: 'signedIn', name: 'Ada', token: 'the-token', signOut: vi.fn(), forget }
+const signedIn: Customer = { status: 'signedIn', name: 'Ada', getToken, signOut: vi.fn(), forget }
 
 function show(customer: Customer, page = <ProductBrowser />) {
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 }, mutations: { retryDelay: 0 } } })
@@ -172,7 +173,7 @@ it('leaves the ID of a newer order alone', async () => {
   server.use(http.put('/api/v1/orders/:id', () => HttpResponse.json(order)))
   const newer = orderIdFor('lamp')
 
-  await orderOne('the-token', 'lamp', 'an-older-id')
+  await orderOne(getToken, 'lamp', 'an-older-id')
 
   expect(orderIdFor('lamp')).toBe(newer)
 })
@@ -237,7 +238,7 @@ it('says why the store refused, and does not ask again', async () => {
   expect(calls).toBe(1)
 })
 
-it('forgets a customer whose token has run out', async () => {
+it('forgets a customer whose token is refused', async () => {
   server.use(http.get('/api/v1/orders', () => HttpResponse.json({ message: 'Unauthorized' }, { status: 401 })))
 
   show(signedIn, <Orders />)
@@ -317,7 +318,7 @@ it('repeats a cancellation when the answer gets lost, and says so when none come
   expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
 })
 
-it('forgets a customer whose token ran out before they cancelled', async () => {
+it('forgets a customer whose token is refused when they cancel', async () => {
   server.use(
     http.get('/api/v1/orders', () => HttpResponse.json([order])),
     http.post('/api/v1/orders/o1/cancel', () => HttpResponse.json({ message: 'Unauthorized' }, { status: 401 })),
@@ -336,7 +337,7 @@ it('uses a new ID after an unanswered order was cancelled from the list', async 
   const id = orderIdFor('lamp')
   server.use(http.post('/api/v1/orders/:id/cancel', () => HttpResponse.json({ ...cancelled, id })))
 
-  await cancelOrder('the-token', { ...order, id })
+  await cancelOrder(getToken, { ...order, id })
 
   expect(orderIdFor('lamp')).not.toBe(id)
 })

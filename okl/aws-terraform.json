@@ -1250,6 +1250,29 @@
     "a crashed worker still holds a lock"
    ],
    "found_by": "describe-db-parameters on default.postgres18; An_order_does_not_wait_forever_for_a_frozen_one fails without the limit (2026-12-27)"
+  },
+  {
+   "key": "oidc_client_renewal_gives_up",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,security",
+   "title": "oidc-client-ts renews tokens by itself, but gives up after one network error",
+   "body": "automaticSilentRenew is true by default, and accessTokenExpiringNotificationTimeInSeconds is 60. So a page with a refresh token renews its access token a minute before it runs out, with no code of its own. When the renewal times out, the library tries again every 5 seconds. After any other error, such as a dropped connection, it only raises silentRenewError and never tries again, although the refresh token still works. A laptop that wakes before its Wi-Fi is back hits this. react-oidc-context puts the error in auth.error, and does not render again when the token runs out, so the page can still say signed in.",
+   "symptom": "a customer is signed out after the laptop wakes up, or the page says signed in and the next request answers 401, hours before the refresh token expires",
+   "fix": "ask for the token at the moment of each request, and call signinSilent first when it has expired; sign the customer out only when the sign-in service itself refuses (ErrorResponse). A retry timer alone is not enough: on waking, a refetch on focus can send the expired token before the timer fires, and its 401 signs the customer out",
+   "aliases": [
+    "automaticSilentRenew",
+    "session expires after 15 minutes",
+    "signed out after sleep",
+    "refresh token not used"
+   ],
+   "triggers": [
+    "does the access token get refreshed",
+    "choose a short access token lifetime for a browser app",
+    "customers are signed out when their laptop wakes up"
+   ],
+   "found_by": "oidc-client-ts 3.5.0, SilentRenewService and OidcClientSettingsStore, and the store in Chromium with the token request blocked at renewal (2026-12-27)"
   }
  ],
  "edges": []

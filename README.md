@@ -112,18 +112,33 @@ sequenceDiagram
     customer->>cognito: Email, password, code from the app
     cognito->>store: One-time code
     store->>cognito: One-time code and proof (PKCE)
-    cognito->>store: Token, good for 15 minutes
+    cognito->>store: Token for 15 minutes, and a way to renew it
+    loop Every 14 minutes, for up to 8 hours
+        store->>cognito: Renew the token
+        cognito->>store: New token
+    end
     customer->>store: Order one
     store->>gateway: PUT /api/v1/orders/{id} with the token
     gateway->>gateway: Check signature, app, expiry and scope
     gateway->>api: The order and the customer's ID
-    api->>db: One transaction: lock the products,<br/>take the stock, save the order
-    api->>store: The order
+    rect rgba(127, 127, 127, 0.15)
+        note over api,db: One transaction
+        api->>db: Lock the products, take the stock
+        api->>db: Is there an order with this ID already?
+        alt No, it is new
+            api->>db: Save the order and commit
+        else Yes, this is a repeat
+            api->>db: Undo, so the stock stays as it was
+        end
+    end
+    api->>store: The order, new or found
 ```
 
 - **The function never checks a token itself.** API Gateway does that first, with Cognito's public keys, so a bad request costs almost nothing. The function has no internet access, so it could not fetch those keys. Only API Gateway may call it, and it answers 401 when there is no customer.
+- **A token lasts 15 minutes, but the customer stays signed in.** API Gateway cannot cancel a token, so a short life limits what a stolen one can do. The page renews it a minute before it runs out, for up to 8 hours after signing in. If that fails, as on a laptop that has just woken up without a network, the next request renews it first.
 - **Tokens stay in the page's memory**, not in browser storage, where any script that gets into the page could read them. A reload therefore signs the customer out of the store. Cognito remembers them for an hour, so signing in again takes one click. Keeping them signed in across reloads needs a server that holds the tokens and gives the browser a cookie. That is the better choice for a real shop, and one more thing to run.
 - **The browser makes up the order's ID.** A double click or a retry sends the same ID, and gets the first order back. The browser keeps the ID until there is an answer, so this also holds after a reload.
+- **The function looks for an earlier copy only after it has the lock.** If two copies arrive together and both look first, both find nothing. Behind the lock, the second one waits and then finds the first one's order.
 - **Orders and stock change together.** Orders asks Catalog to reserve or return stock through one public interface, `ICatalogStock`, inside its own database transaction. Catalog locks the product rows, so two customers cannot both get the last item. Prices and names come from the database, never from the request.
 - **Cancelling is safe to repeat too.** `POST /api/v1/orders/{id}/cancel` locks the order, marks it as cancelled and returns the stock, in one transaction. A second request waits for that lock, sees that the order is cancelled, and changes nothing. The order stays in the customer's list. If a late copy of the first request arrives after that, it gets a 409 and does not bring the order back.
 - **A frozen function cannot keep a product locked.** The locks are in PostgreSQL, so they work across every copy of the function. If a copy stops halfway through an order, PostgreSQL ends its transaction after five seconds and frees the locks. Without that limit, RDS would wait 24 hours.
@@ -196,7 +211,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
-| Store | What a customer sees and clicks, including a retry after no answer | 41 |
+| Store | What a customer sees and clicks, including a retry after no answer and a token that ran out | 45 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 18 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.

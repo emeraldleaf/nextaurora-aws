@@ -12,21 +12,22 @@ export interface Order {
   lines: { productId: string; productName: string; quantity: number; unitPrice: number }[]
 }
 
-export function ordersQuery(token: string) {
+type GetToken = () => Promise<string>
+
+export function ordersQuery(getToken: GetToken) {
   return queryOptions({
-    // The token changes every 15 minutes, and the orders do not change with it.
     queryKey: ['orders'],
-    queryFn: ({ signal }) =>
-      request<Order[]>('/api/v1/orders', { signal, headers: { Authorization: `Bearer ${token}` } }),
+    queryFn: async ({ signal }) =>
+      request<Order[]>('/api/v1/orders', { signal, headers: { Authorization: `Bearer ${await getToken()}` } }),
     retry: isWorthRepeating,
   })
 }
 
 /** Sending the same ID again returns the first order, so this is safe to repeat. */
-function placeOrder(token: string, id: string, lines: { productId: string; quantity: number }[]) {
+async function placeOrder(getToken: GetToken, id: string, lines: { productId: string; quantity: number }[]) {
   return request<Order>(`/api/v1/orders/${id}`, {
     method: 'PUT',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${await getToken()}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ lines }),
   })
 }
@@ -50,10 +51,10 @@ function forgetOrder(productId: string, id: string) {
 }
 
 /** Cancelling the same order again gives the same answer, so this is safe to repeat. */
-export async function cancelOrder(token: string, { id }: Order) {
+export async function cancelOrder(getToken: GetToken, { id }: Order) {
   const order = await request<Order>(`/api/v1/orders/${id}/cancel`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${await getToken()}` },
   })
   // Its answer may never have come. The next click on "Order one" is for a new order.
   for (const { productId } of order.lines) forgetOrder(productId, id)
@@ -61,9 +62,9 @@ export async function cancelOrder(token: string, { id }: Order) {
 }
 
 /** Places an order for one. Every repeat must pass the same ID, so choose it once per click. */
-export async function orderOne(token: string, productId: string, id: string) {
+export async function orderOne(getToken: GetToken, productId: string, id: string) {
   try {
-    const order = await placeOrder(token, id, [{ productId, quantity: 1 }])
+    const order = await placeOrder(getToken, id, [{ productId, quantity: 1 }])
     forgetOrder(productId, id)
     return order
   } catch (error) {

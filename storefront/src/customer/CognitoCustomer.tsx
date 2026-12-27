@@ -1,7 +1,9 @@
-import type { User } from 'oidc-client-ts'
-import { useMemo, type ReactNode } from 'react'
+import { ErrorResponse, UserManager, type User } from 'oidc-client-ts'
+import { useMemo, useState, type ReactNode } from 'react'
 import { AuthProvider, useAuth } from 'react-oidc-context'
 import { navigate } from 'wouter/use-browser-location'
+
+import { ApiError } from '@/api/client'
 
 import { CustomerContext, type Customer } from './customer'
 import { oidcSettings, storeUrl, type SignInConfig } from './settings'
@@ -13,18 +15,36 @@ function returnToPage(user?: User) {
   navigate(typeof page === 'string' ? page : '/', { replace: true })
 }
 
-function Provider({ config, children }: Readonly<{ config: SignInConfig; children: ReactNode }>) {
+/**
+ * The library renews a token a minute before it runs out, but gives up when that fails once, as on a laptop
+ * that wakes before its network is back. So a token that has run out is renewed here, when it is needed.
+ */
+async function validToken(user: User, manager: UserManager) {
+  if (!user.expired) return user.access_token
+  try {
+    const renewed = await manager.signinSilent()
+    if (renewed) return renewed.access_token
+  } catch (error) {
+    // Without an answer from Cognito, the customer stays signed in and can try again.
+    if (!(error instanceof ErrorResponse)) throw error
+  }
+  // Cognito said no: the customer has to sign in again, as when the API refuses the token.
+  throw new ApiError(401)
+}
+
+function Provider({ config, manager, children }: Readonly<{ config: SignInConfig; manager: UserManager; children: ReactNode }>) {
   const auth = useAuth()
 
   const customer = useMemo<Customer>(() => {
     const forget = () => {
       void auth.removeUser()
     }
-    if (auth.user && !auth.user.expired) {
+    const { user } = auth
+    if (user) {
       return {
         status: 'signedIn',
-        name: auth.user.profile.email ?? 'Signed in',
-        token: auth.user.access_token,
+        name: user.profile.email ?? 'Signed in',
+        getToken: () => validToken(user, manager),
         forget,
         signOut: () => {
           // Cognito's own address for this. It has to forget the customer too, or "Sign in" would let
@@ -42,16 +62,16 @@ function Provider({ config, children }: Readonly<{ config: SignInConfig; childre
         void auth.signinRedirect({ state: window.location.pathname })
       },
     }
-  }, [auth, config])
+  }, [auth, config, manager])
 
   return <CustomerContext value={customer}>{children}</CustomerContext>
 }
 
 export function CognitoCustomer({ config, children }: Readonly<{ config: SignInConfig; children: ReactNode }>) {
-  const settings = useMemo(() => oidcSettings(config), [config])
+  const [manager] = useState(() => new UserManager(oidcSettings(config)))
   return (
-    <AuthProvider {...settings} onSigninCallback={returnToPage}>
-      <Provider config={config}>{children}</Provider>
+    <AuthProvider userManager={manager} onSigninCallback={returnToPage}>
+      <Provider config={config} manager={manager}>{children}</Provider>
     </AuthProvider>
   )
 }

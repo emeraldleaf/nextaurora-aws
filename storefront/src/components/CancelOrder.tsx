@@ -9,7 +9,7 @@ export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: 
   const queryClient = useQueryClient()
   const [isAsking, setIsAsking] = useState(false)
   const cancel = useMutation({
-    mutationFn: () => cancelOrder(customer.token, order),
+    mutationFn: () => cancelOrder(customer.getToken, order),
     retry: isWorthRepeating,
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) customer.forget()

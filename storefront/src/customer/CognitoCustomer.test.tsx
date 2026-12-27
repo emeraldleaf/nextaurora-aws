@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { OidcClient } from 'oidc-client-ts'
@@ -45,6 +45,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   window.history.replaceState(null, '', '/')
+  vi.useRealTimers()
   vi.restoreAllMocks()
   window.sessionStorage.clear()
 })
@@ -158,4 +159,105 @@ it('still shows the products, without sign-in, in a browser that blocks storage'
   )
 
   expect(await screen.findByText('Lamp')).toBeInTheDocument()
+})
+
+/** Signs in and opens the orders. The API here refuses a token after 15 minutes, as the real one does. */
+async function openOrders() {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], shouldAdvanceTime: true })
+  const cognito = { answer: 'yes' as 'yes' | 'refused' | 'no network', renewals: 0 }
+  const goodUntil = new Map<string | null, number>()
+  server.use(
+    http.post('https://login.example.com/oauth2/token', async ({ request }) => {
+      const sent = new URLSearchParams(await request.text())
+      if (sent.get('grant_type') === 'refresh_token') {
+        expect(sent.get('refresh_token')).toBe('the-refresh-token')
+        if (cognito.answer === 'no network') return HttpResponse.error()
+        if (cognito.answer === 'refused') return HttpResponse.json({ error: 'invalid_grant' }, { status: 400 })
+        cognito.renewals += 1
+      }
+      const token = `token-${String(cognito.renewals)}`
+      goodUntil.set(`Bearer ${token}`, Date.now() + 15 * minutes)
+      return HttpResponse.json({ access_token: token, refresh_token: 'the-refresh-token', id_token: idToken(), token_type: 'Bearer', expires_in: 900 })
+    }),
+    http.get('/api/v1/orders', ({ request }) => {
+      const isGood = Date.now() < (goodUntil.get(request.headers.get('Authorization')) ?? 0)
+      return isGood ? HttpResponse.json([]) : HttpResponse.json({ message: 'Unauthorized' }, { status: 401 })
+    }),
+  )
+  await returnFromCognito('/orders')
+  openStore()
+  await screen.findByText(/haven't ordered anything/)
+  return cognito
+}
+
+const minutes = 60_000
+
+const wait = (time: number) => act(() => vi.advanceTimersByTimeAsync(time))
+
+/** Time passes, but no timer goes off until the laptop is open again. */
+const sleep = (time: number) => vi.setSystemTime(Date.now() + time)
+
+async function openOrdersAgain() {
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('link', { name: 'NextAurora' }))
+  await user.click(screen.getByRole('link', { name: 'Your orders' }))
+}
+
+it('renews the token before it runs out', async () => {
+  const cognito = await openOrders()
+
+  await wait(13 * minutes)
+  expect(cognito.renewals).toBe(0)
+  await wait(1.5 * minutes)
+  expect(cognito.renewals).toBe(1)
+
+  await wait(10 * minutes)
+  await openOrdersAgain()
+  expect(await screen.findByText(/haven't ordered anything/)).toBeInTheDocument()
+  expect(screen.getByText('ada@example.com')).toBeInTheDocument()
+  expect(cognito.renewals).toBe(1)
+})
+
+it('keeps the customer signed in when the network was gone at the time to renew', async () => {
+  const cognito = await openOrders()
+
+  cognito.answer = 'no network'
+  await wait(20 * minutes)
+  expect(cognito.renewals).toBe(0)
+
+  cognito.answer = 'yes'
+  await openOrdersAgain()
+  expect(await screen.findByText(/haven't ordered anything/)).toBeInTheDocument()
+  await vi.waitFor(() => {
+    expect(cognito.renewals).toBe(1)
+  })
+  expect(screen.getByText('ada@example.com')).toBeInTheDocument()
+})
+
+it('does not send a token that ran out while the laptop was asleep', async () => {
+  const cognito = await openOrders()
+  const refused = vi.fn()
+  server.events.on('response:mocked', ({ response }) => {
+    if (response.status === 401) refused()
+  })
+
+  sleep(60 * minutes)
+  await openOrdersAgain()
+
+  await vi.waitFor(() => {
+    expect(cognito.renewals).toBeGreaterThan(0)
+  })
+  expect(await screen.findByText(/haven't ordered anything/)).toBeInTheDocument()
+  expect(refused).not.toHaveBeenCalled()
+})
+
+it('asks the customer to sign in again when Cognito refuses to renew', async () => {
+  const cognito = await openOrders()
+
+  cognito.answer = 'refused'
+  sleep(9 * 60 * minutes)
+  await openOrdersAgain()
+
+  expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
+  expect(screen.queryByText('ada@example.com')).not.toBeInTheDocument()
 })

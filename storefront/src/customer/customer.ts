@@ -3,7 +3,8 @@ import { createContext, useContext } from 'react'
 export interface SignedInCustomer {
   status: 'signedIn'
   name: string
-  token: string
+  /** Ask again for every request. A token lasts 15 minutes, and this renews one that has run out. */
+  getToken: () => Promise<string>
   signOut: () => void
   forget: () => void
 }

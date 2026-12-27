@@ -33,7 +33,7 @@ export function Orders() {
 }
 
 function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
-  const { data: orders, error } = useQuery(ordersQuery(customer.token))
+  const { data: orders, error } = useQuery(ordersQuery(customer.getToken))
   const isRefused = error instanceof ApiError && error.status === 401
   const { forget } = customer
 

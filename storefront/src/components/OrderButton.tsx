@@ -13,7 +13,7 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
   const customer = useCustomer()
   const queryClient = useQueryClient()
   const order = useMutation({
-    mutationFn: ({ token, id }: { token: string; id: string }) => orderOne(token, product.id, id),
+    mutationFn: ({ getToken, id }: { getToken: () => Promise<string>; id: string }) => orderOne(getToken, product.id, id),
     retry: isWorthRepeating,
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401 && customer.status === 'signedIn') customer.forget()
@@ -49,7 +49,7 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
           aria-label={`${label} ${product.name}`}
           disabled={order.isPending}
           onClick={() => {
-            order.mutate({ token: customer.token, id: orderIdFor(product.id) })
+            order.mutate({ getToken: customer.getToken, id: orderIdFor(product.id) })
           }}
         >
           {order.isPending ? 'Ordering…' : label}
