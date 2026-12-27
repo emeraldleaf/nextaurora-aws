@@ -9,7 +9,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | Step | What it adds | State |
 | --- | --- | --- |
 | 1. Foundation | Function, API, logs, CI/CD, `GET /health` | [Live](https://lbcp9gcxo5.execute-api.us-east-2.amazonaws.com/health) |
-| 2. Catalog | List, view, and search products from RDS | Written, not yet deployed. Off until `database_enabled` is set, because the database costs about $29 a month |
+| 2. Catalog | List, view, and search products from RDS | Switched on by `database_enabled`. It costs about $29 a month while it is on |
 | 3. Orders | Place an order and reserve stock in one transaction | Planned |
 | 4. Images | Product images on S3 | Planned |
 | 5. Background work | Payment, shipping, and notification from an SQS queue | Planned |
@@ -22,6 +22,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | Later requests, time spent in AWS | 2 to 30 milliseconds |
 | Memory used | 104 of 512 MB |
 | Plan after the deployment, for what already existed | No changes |
+| Alarm after a real failure | The API was blocked on purpose. The alarm went off 56 seconds later, and the email arrived |
 
 The first run stopped on a missing permission, `apigateway:TagResource`, which AWS's own policy checker says does not exist. The [IAM policies](#iam-policies) section has the details.
 
@@ -136,7 +137,8 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
 
    The account ID is a secret so that the logs of a public repository hide it. Terraform stops if the credentials belong to any other account.
 
-7. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
+7. Decide whether you want the database now. It costs about $29 a month and is on by default; to start without it, set the default of `database_enabled` to `false` in `infra/app/variables.tf`.
+8. Commit and push to `main`. The workflow's `terraform apply` step prints `api_url`; `curl` it with `/health` on the end.
 
 After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
 
@@ -154,7 +156,7 @@ You then get an email when the API returns a 5xx error, at most one until a five
 
 ## Turn the database on
 
-The network, database, and Secrets Manager endpoint cost about $29 a month, so they are off by default.
+The network, database, and Secrets Manager endpoint cost about $29 a month, so `database_enabled` can switch them off.
 
 1. Leave the network interface permissions in `fn-api` in place when the database is off again: Lambda uses them to detach.
 2. Check that your region offers the instance. An empty list means it does not.

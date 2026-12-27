@@ -7,8 +7,11 @@ mock_provider "aws" {
 
 mock_provider "archive" {}
 
+# Both switches are set here, so the tests do not depend on their defaults.
 variables {
-  account_id = "111122223333"
+  account_id       = "111122223333"
+  database_enabled = false
+  alarm_email      = ""
 }
 
 run "everything_off" {
