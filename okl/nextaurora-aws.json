@@ -105,25 +105,26 @@
    "found_by": "Design doc \"NextAurora on AWS\", Step 2: Catalog; src/NextAurora.Api/Program.cs"
   },
   {
-   "key": "iam_policies_by_hand",
+   "key": "owner_approves_permissions",
    "type": "Rule",
    "scope": "repo:nextaurora-aws",
    "repo": "nextaurora-aws",
    "tags": "aws,security",
-   "title": "The owner writes the IAM policy files by hand: do not fill them in",
-   "body": "why: writing them is part of what this project is for. The .json.tftpl files under policies/ start with an empty Statement list, and Terraform stops with a message until each is written. Explain, review and list the actions needed, but leave the statements to the owner unless asked.",
+   "title": "Show the owner new CI permissions before applying infra/bootstrap",
+   "body": "why: infra/bootstrap decides what GitHub Actions may do, so a person approves every change to it. An agent may write the statements. It validates them with Access Analyzer, simulates the calls they must allow and refuse, shows the owner what each role gains, and applies bootstrap only after a yes. The checker's complaint that apigateway:TagResource does not exist is wrong.",
    "aliases": [
     "policy template",
-    "empty Statement"
+    "bootstrap apply"
    ],
    "triggers": [
+    "add permissions for a new service",
     "write the ci-apply policy",
-    "Terraform stops with TODO: write the statements",
-    "add permissions for a new service"
+    "terraform apply in infra/bootstrap",
+    "AccessDenied in a deployment"
    ],
-   "found_by": "README.md, IAM policies to write",
-   "symptom": "an agent fills in a policies/*.json.tftpl file to make a plan pass",
-   "fix": "list the actions and resources needed and let the owner write them"
+   "found_by": "README.md, IAM policies; the store's pull request #14",
+   "symptom": "an agent applies infra/bootstrap, or adds a permission, without showing the owner what the role gains",
+   "fix": "list what each role gains and on which resources, then wait for a yes before terraform apply"
   }
  ],
  "edges": []

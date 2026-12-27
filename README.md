@@ -10,7 +10,7 @@ It is a smaller take on [NextAurora](https://github.com/emeraldleaf/NextAurora),
 | --- | --- | --- |
 | 1. Foundation | Function, API, logs, CI/CD, `GET /health` | [Live](https://lbcp9gcxo5.execute-api.us-east-2.amazonaws.com/health) |
 | 2. Catalog | List, view, and search products from RDS | Switched on by `database_enabled`. It costs about $29 a month while it is on |
-| 3. Store | Web pages to browse and search the products | Built. Its address is added here after the first deployment |
+| 3. Store | Web pages to browse and search the products | [Live](https://d38yluonbynlm6.cloudfront.net) |
 | 4. Orders | Customers sign in with MFA and place an order, which reserves stock in one transaction | Planned |
 | 5. Images | Product images on S3 | Planned |
 | 6. Background work | Payment, shipping, and notification from an SQS queue | Planned |
@@ -65,7 +65,7 @@ flowchart LR
     endpoint --> secret[Secrets Manager<br/>database password]
 ```
 
-The pages and the API share one address, so the browser sees a single site and the API needs no CORS settings. CloudFront keeps copies of the pages, but never of an API answer.
+The pages and the API share one address, so the browser sees a single site and the API needs no CORS settings. CloudFront keeps copies of the pages, but never of an API answer. It sends an address without a file ending, such as `/orders`, to the store's one page, which says so when there is nothing to show.
 
 API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and only `/health` exists. The store still opens then, and says that it could not load the products.
 
@@ -151,11 +151,15 @@ None of this needs an AWS account, and CI runs the same checks on every pull req
 cd infra
 tflint --init && tflint --recursive --config="$PWD/.tflint.hcl"
 checkov --directory . --framework terraform --compact --quiet
+terraform -chdir=bootstrap init -backend=false
+terraform -chdir=bootstrap test
 terraform -chdir=app init -backend=false
 terraform -chdir=app test
 ```
 
 The tests in `infra/app/tests` use made-up providers, so they create nothing and cost nothing. They turn the database and the alarm on and off, and check what each module promises. They cannot show that AWS accepts the settings or that the IAM policies allow enough. Only a real deployment does, so each one ends by calling the API.
+
+The tests in `infra/bootstrap/tests` hold three rules that no linter knows: pull requests can only read AWS, a deployment cannot widen its own access, and only `main` can sign in as `ci-apply`.
 
 A Checkov finding this project accepts has a `checkov:skip` comment with the reason, next to the resource.
 
@@ -188,7 +192,7 @@ Each role gets only what it needs, and every policy is a file you can read:
 
 - `ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
 - `ci-apply` lists what a deployment changes. Terraform gives the same role the `ci-plan` policy too, so the reads are written once. AWS's policy checker says `apigateway:TagResource` does not exist, but creating the API's stage fails without it.
-- CloudFront gives its settings random IDs, so both roles name them by type and not by name. That is acceptable while this project has only one store.
+- CloudFront gives its settings random IDs, so both roles name them by type and not by name. The function that sorts out page addresses is the exception. That is acceptable while this project has only one store.
 - `fn-api` and `fn-migrate` are what each function may do.
 - `fn-boundary` is a permissions boundary: the most any function may ever do, whatever its own policy says. `ci-apply` can only create or change a function role that carries it, and cannot edit or remove it. Without it, a deployment could write itself a role with full access and run code with it.
 
@@ -297,11 +301,13 @@ Setting it back to `false` deletes the database and its data. Allow 20 minutes o
 
 ## Lessons for coding agents
 
-Each clone has its own lesson store, so run this once after cloning. It installs the hooks, loads the two lesson files, and retires starter lessons about tools this repo does not use.
+Each clone has its own lesson store, so run this once after cloning. It needs Terraform. It installs the hooks, loads the two lesson files, and retires starter lessons about tools this repo does not use.
 
 ```bash
 ./okl/setup.sh
 ```
+
+It also ties five lessons to the files they are about, each with a check that must pass. When one of those files changes, a push stops until you run `okl reverify --yes` and the checks pass again. CI runs the same checks for everyone.
 
 Edit lessons in the files under `okl/` and run it again, rather than changing the store.
 

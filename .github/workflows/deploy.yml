@@ -86,6 +86,7 @@ jobs:
       - run: terraform -chdir=app init -backend=false
       - run: terraform -chdir=app validate
       # The tests use made-up providers, so they create nothing.
+      - run: terraform -chdir=bootstrap test
       - run: terraform -chdir=app test
 
   plan:
@@ -221,6 +222,7 @@ jobs:
           }
           cd ../../artifacts/store
           matches / index.html
+          matches /no-such-page index.html
           for file in assets/*; do matches "/$file" "$file"; done
           if [ -n "$(terraform -chdir="$GITHUB_WORKSPACE/infra/app" output -raw migrate_function)" ]; then
             get "/api/v1/products?pageSize=1"

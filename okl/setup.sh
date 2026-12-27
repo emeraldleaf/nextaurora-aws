@@ -7,6 +7,13 @@ okl init --repo nextaurora-aws --interests dotnet,method,security,messaging,terr
 okl seed okl/aws-terraform.json
 okl seed okl/nextaurora-aws.json
 
+# Replaced: the policies are written now, and what matters is who approves a change to them.
+old=seed:nextaurora-aws:iam_policies_by_hand
+if okl show "$old" >/dev/null 2>&1; then
+  okl retire "$old" --by seed:nextaurora-aws:owner_approves_permissions \
+    --reason "The policies are written, and the owner approves changes instead of writing them"
+fi
+
 # The .NET starter packs come from the older NextAurora, which runs on tools this repo does not use.
 # Only lessons about those tools are listed. General ones that mention them in passing stay.
 retired=(
@@ -34,3 +41,30 @@ for lesson in "${retired[@]}"; do
   okl retire "seed:$lesson" --obsolete \
     --reason "This repo does not use Wolverine, Aspire, gRPC, RabbitMQ or Azure Service Bus"
 done
+
+# Ties a lesson to the files it is about, and proves it with a check. When those files change, a push
+# stops until the check has passed again: run "okl reverify --yes" and push once more.
+prove() {
+  okl update "$1" --files "$2"
+  okl verify "$1" --run "$3" --expect "$4"
+}
+
+# The checks are Terraform tests, which create nothing. A folder that is ready stays as it is: one that
+# already uses the state bucket would ask for an AWS sign-in here.
+for folder in app bootstrap; do
+  [ -d "infra/$folder/.terraform" ] || terraform -chdir="infra/$folder" init -backend=false -input=false >/dev/null
+done
+access="terraform -chdir=infra/bootstrap test -no-color"
+modules="terraform -chdir=infra/app test -no-color -filter=tests/modules.tftest.hcl"
+
+prove seed:nextaurora-aws:two_ci_roles infra/bootstrap/policies/ci-plan.json.tftpl \
+  "$access" 'run "pull_requests_only_read"... pass'
+prove seed:aws-terraform:aws_boundary_for_role_creators "infra/bootstrap/policies/ci-apply.json.tftpl,infra/bootstrap/policies/fn-boundary.json.tftpl" \
+  "$access" 'run "deployments_cannot_widen_their_access"... pass'
+prove seed:aws-terraform:aws_oidc_exact_subject infra/bootstrap/github_oidc.tf \
+  "$access" 'run "sign_in_is_exact"... pass'
+# The access tests keep ACLs off, and this one keeps the public out.
+prove seed:aws-terraform:aws_s3_no_acls infra/app/modules/storefront/main.tf \
+  "$access && $modules" 'run "store_is_private_behind_cloudfront"... pass'
+prove seed:aws-terraform:tf_rds_managed_password infra/app/modules/database/main.tf \
+  "$modules" 'run "database_is_private"... pass'
