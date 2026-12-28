@@ -54,6 +54,8 @@ public class TracingTests
 
     [Theory]
     [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=1", "00-5759e988bd862e3fe1be46a994272793-53995c3f42cd8ad8-01")]
+    [InlineData("Root=1-5759e981-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=1", "00-5759e981bd862e3fe1be46a994272793-53995c3f42cd8ad8-01")]
+    [InlineData("Root=2-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=1", null)]
     [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=0;Lineage=1:a87bd80c:0", "00-5759e988bd862e3fe1be46a994272793-53995c3f42cd8ad8-00")]
     [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793", null)]
     [InlineData("nonsense", null)]

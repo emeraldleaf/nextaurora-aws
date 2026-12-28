@@ -71,7 +71,8 @@ internal static class Tracing
             .Where(part => part.Length == 2)
             .ToLookup(part => part[0], part => part[1], StringComparer.Ordinal);
 
-        var trace = parts["Root"].FirstOrDefault()?.Replace("1-", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+        // The version at the start goes by its place. Its "1-" can also be in the middle, at the end of the time.
+        var trace = parts["Root"].FirstOrDefault() is ['1', '-', .. var id] ? id.Replace("-", "", StringComparison.Ordinal) : null;
         var sampled = parts["Sampled"].FirstOrDefault() is "1" ? "01" : "00";
         var result = $"00-{trace}-{parts["Parent"].FirstOrDefault()}-{sampled}";
 
