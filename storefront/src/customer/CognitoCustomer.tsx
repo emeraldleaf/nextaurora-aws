@@ -18,16 +18,17 @@ interface Trip {
 // Cognito always returns to the front page, with a code in the address. Go back to where the customer
 // was, which also takes the code out of the address.
 function returnToPage(answer?: User | ErrorResponse) {
-  const trip = answer?.state as Trip | undefined
-  navigate(trip?.page ?? '/', { replace: true })
+  // Only the page, as text, is what the version before this one saved. Somebody may be at Cognito right now.
+  const trip = answer?.state as Trip | string | undefined
+  navigate((typeof trip === 'string' ? trip : trip?.page) ?? '/', { replace: true })
 }
 
 // The library calls this once for every trip to Cognito that worked, and not when it renews a token.
 function arrive(user?: User) {
   returnToPage(user)
   if (!user) return
-  const { isReload } = user.state as Trip
-  void reportEvent(() => Promise.resolve(user.access_token), { kind: isReload ? 'cameBack' : 'signedIn' })
+  const trip = user.state as Partial<Trip> | undefined
+  void reportEvent(() => Promise.resolve(user.access_token), { kind: trip?.isReload ? 'cameBack' : 'signedIn' })
 }
 
 // Set while this tab has a customer. It is not a token, and only means that asking Cognito is worth it.
