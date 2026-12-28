@@ -23,9 +23,11 @@ function idToken() {
 }
 
 /** Puts the browser where it is just after Cognito's page: back at the store, with a code. */
-async function returnFromCognito(page: string, isReload = false) {
+const returnFromCognito = (page: string, isReload = false) => returnWith({ page, isReload })
+
+async function returnWith(state: unknown) {
   // The library marks a sign-in that leaves the page as "si:r", and accepts no other here.
-  const request = await new OidcClient(oidcSettings(config)).createSigninRequest({ state: { page, isReload }, request_type: 'si:r' })
+  const request = await new OidcClient(oidcSettings(config)).createSigninRequest({ state, request_type: 'si:r' })
   const sent = new URL(request.url)
   window.history.replaceState(null, '', `/?code=one-time&state=${sent.searchParams.get('state') ?? ''}`)
   return sent
@@ -222,6 +224,23 @@ it('does not take a reload for a new sign-in', async () => {
     expect(events.map((e) => e.kind)).toEqual(['cameBack'])
   })
   expect(window.location.pathname).toBe('/privacy')
+})
+
+it('still finds the page for somebody who left for Cognito before the store was updated', async () => {
+  server.use(
+    http.post('https://login.example.com/oauth2/token', () =>
+      HttpResponse.json({ access_token: 'a', id_token: idToken(), token_type: 'Bearer', expires_in: 900 }),
+    ),
+  )
+  await returnWith('/privacy')
+
+  openStore()
+
+  expect(await screen.findByText('ada@example.com')).toBeInTheDocument()
+  expect(window.location.pathname).toBe('/privacy')
+  await vi.waitFor(() => {
+    expect(events.map((e) => e.kind)).toEqual(['signedIn'])
+  })
 })
 
 it('renews the token before it runs out', async () => {

@@ -169,8 +169,9 @@ run "dashboard_shows_what_exists" {
   # Without the text that the box replaces, everybody would see every customer whatever they type.
   assert {
     condition = length([
+      # Only the log panels have a query.
       for widget in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets : widget
-      if widget.type == "log" && strcontains(widget.properties.query, jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).variables[0].pattern)
+      if strcontains(try(widget.properties.query, ""), jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).variables[0].pattern)
     ]) == 1
     error_message = "The box for a customer's ID changes no query."
   }
