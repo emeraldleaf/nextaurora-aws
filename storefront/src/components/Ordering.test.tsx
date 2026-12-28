@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { StrictMode } from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { cancelOrder, orderIdFor, orderOne } from '@/api/orders'
 import { CustomerContext, type Customer } from '@/customer/customer'
@@ -36,14 +37,17 @@ const signIn = vi.fn()
 const forget = vi.fn()
 const getToken = () => Promise.resolve('the-token')
 const signedOut: Customer = { status: 'signedOut', failed: false, signIn }
-const signedIn: Customer = { status: 'signedIn', name: 'Ada', getToken, signOut: vi.fn(), forget }
+const signedIn: Customer = { status: 'signedIn', id: 'ada', name: 'Ada', getToken, signOut: vi.fn(), forget }
 
 function show(customer: Customer, page = <ProductBrowser />) {
-  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 }, mutations: { retryDelay: 0 } } })
+  // As in main.tsx, but without waiting between two attempts. StrictMode runs every Effect twice.
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 2, retryDelay: 0 }, mutations: { retryDelay: 0 } } })
   render(
-    <QueryClientProvider client={client}>
-      <CustomerContext value={customer}>{page}</CustomerContext>
-    </QueryClientProvider>,
+    <StrictMode>
+      <QueryClientProvider client={client}>
+        <CustomerContext value={customer}>{page}</CustomerContext>
+      </QueryClientProvider>
+    </StrictMode>,
   )
   return userEvent.setup()
 }
@@ -61,6 +65,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   window.sessionStorage.clear()
   server.use(http.get('/api/v1/products', () => HttpResponse.json([lamp, { ...lamp, id: 'hub', name: 'Hub', stockQuantity: 0, isAvailable: false }])))
+})
+
+afterEach(() => {
+  onlineManager.setOnline(true)
 })
 
 it('sends a visitor to sign in, and offers nothing that is sold out', async () => {
@@ -90,6 +98,106 @@ it('orders one, only with the product and the quantity, and shows the new stock'
   expect(await screen.findByText(/2 in stock/)).toBeInTheDocument()
   expect(body).toEqual({ lines: [{ productId: 'lamp', quantity: 1 }] })
   expect(authorization).toBe('Bearer the-token')
+})
+
+it('still says that the order was placed when the products cannot be loaded again', async () => {
+  server.use(
+    http.put('/api/v1/orders/:id', () => {
+      server.use(http.get('/api/v1/products', () => new HttpResponse(null, { status: 503 })))
+      return HttpResponse.json(order)
+    }),
+  )
+  const user = show(signedIn)
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+
+  // Without "Ordered.", the customer would click again, and that is a second order.
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn\'t check for changes')
+  expect(screen.getByText(/Ordered\./)).toBeInTheDocument()
+})
+
+it('shows a new order in the list, and the stock again after it is cancelled', async () => {
+  let orders = [] as unknown[]
+  let stockQuantity = 3
+  server.use(
+    http.get('/api/v1/products', () => HttpResponse.json([{ ...lamp, stockQuantity }])),
+    http.get('/api/v1/orders', () => HttpResponse.json(orders)),
+    http.put('/api/v1/orders/:id', () => {
+      orders = [order]
+      stockQuantity = 2
+      return HttpResponse.json(order)
+    }),
+    http.post('/api/v1/orders/o1/cancel', () => {
+      orders = [cancelled]
+      stockQuantity = 3
+      return HttpResponse.json(cancelled)
+    }),
+  )
+  const user = show(
+    signedIn,
+    <>
+      <ProductBrowser />
+      <Orders />
+    </>,
+  )
+  await screen.findByText(/haven't ordered anything/)
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  expect(await screen.findByText('1 × Lamp')).toBeInTheDocument()
+  expect(await screen.findByText(/2 in stock/)).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Cancel order' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+  expect(await screen.findByText('Cancelled')).toBeInTheDocument()
+  expect(await screen.findByText(/3 in stock/)).toBeInTheDocument()
+})
+
+it('says at once that an order without a network failed, and does not send it later', async () => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      return HttpResponse.error()
+    }),
+  )
+  const user = show(signedIn)
+  const button = await screen.findByRole('button', { name: 'Order one Lamp' })
+
+  onlineManager.setOnline(false)
+  await user.click(button)
+  expect(await screen.findByRole('alert')).toHaveTextContent('you won’t get it twice')
+  expect(ids).toHaveLength(3)
+
+  onlineManager.setOnline(true)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(ids).toHaveLength(3)
+})
+
+it('repeats an order with the same ID when the API was busy', async () => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      return ids.length === 1 ? HttpResponse.json({ message: 'Too Many Requests' }, { status: 429 }) : HttpResponse.json(order)
+    }),
+  )
+
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+
+  expect(await screen.findByText(/Ordered\./)).toBeInTheDocument()
+  expect(ids).toHaveLength(2)
+  expect(ids[1]).toBe(ids[0])
+})
+
+it('forgets a customer whose token is refused when they order, and keeps the ID for when they are back', async () => {
+  server.use(http.put('/api/v1/orders/:id', () => HttpResponse.json({ message: 'Unauthorized' }, { status: 401 })))
+
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+
+  await waitFor(() => {
+    expect(forget).toHaveBeenCalled()
+  })
+  expect(window.sessionStorage).toHaveLength(1)
 })
 
 it('repeats an order with the same ID when the answer gets lost, and uses a new ID for the next one', async () => {
@@ -170,13 +278,35 @@ it('sends one ID for two clicks, also when the first is answered while the secon
   expect(new Set(ids).size).toBe(1)
 })
 
+it('gives an unanswered order to nobody but the customer who placed it', async () => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      return HttpResponse.error()
+    }),
+  )
+  const order = async (customer: Customer) => {
+    cleanup()
+    await show(customer).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+    await screen.findByRole('alert')
+    return ids.at(-1)
+  }
+
+  const adas = await order(signedIn)
+  const bobs = await order({ ...signedIn, id: 'bob' })
+
+  expect(bobs).not.toBe(adas)
+  expect(await order(signedIn)).toBe(adas)
+})
+
 it('leaves the ID of a newer order alone', async () => {
   server.use(http.put('/api/v1/orders/:id', () => HttpResponse.json(order)))
-  const newer = orderIdFor('lamp')
+  const newer = orderIdFor('lamp', 'ada')
 
   await orderOne(getToken, 'lamp', 'an-older-id')
 
-  expect(orderIdFor('lamp')).toBe(newer)
+  expect(orderIdFor('lamp', 'ada')).toBe(newer)
 })
 
 it('can still ask about an unanswered order that took the last one', async () => {
@@ -358,6 +488,8 @@ it('cancels an order after asking once, and then shows it as cancelled', async (
   expect(await screen.findByText('Cancelled')).toBeInTheDocument()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
   expect(authorization).toBe('Bearer the-token')
+  // The buttons are gone. Somebody who uses the keyboard goes on from this order, and not from the top.
+  expect(screen.getByRole('heading', { name: 'Order o1' })).toHaveFocus()
 })
 
 // A request that no test expected is an error, so this fails if a double click cancels.
@@ -389,6 +521,67 @@ it('repeats a cancellation when the answer gets lost, and says so when none come
   expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
 })
 
+it('keeps the list, and what became of the cancellation, when the orders cannot be loaded again', async () => {
+  let lists = 0
+  server.use(
+    http.get('/api/v1/orders', () => (++lists === 1 ? HttpResponse.json([order]) : new HttpResponse(null, { status: 503 }))),
+    http.post('/api/v1/orders/o1/cancel', () => new HttpResponse(null, { status: 503 })),
+  )
+  const user = show(signedIn, <Orders />)
+
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByText(/This list may be out of date/)).toBeInTheDocument()
+  expect(screen.getByText(/You can safely try again/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
+})
+
+it('says at once that a cancellation without a network failed, and does not send it later', async () => {
+  const cancel = vi.fn(() => HttpResponse.error())
+  server.use(
+    http.get('/api/v1/orders', () => HttpResponse.json([order])),
+    http.post('/api/v1/orders/o1/cancel', cancel),
+  )
+  const user = show(signedIn, <Orders />)
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+
+  onlineManager.setOnline(false)
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+  expect(await screen.findByText(/You can safely try again/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
+  expect(cancel).toHaveBeenCalledTimes(3)
+
+  onlineManager.setOnline(true)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(cancel).toHaveBeenCalledTimes(3)
+})
+
+it('says so when the orders cannot be loaded at all', async () => {
+  server.use(http.get('/api/v1/orders', () => new HttpResponse(null, { status: 503 })))
+  show(signedIn, <Orders />)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your orders.")
+  expect(screen.queryByText(/Loading your orders/)).not.toBeInTheDocument()
+})
+
+it('shows that the order is cancelled, even when the orders cannot be loaded again', async () => {
+  server.use(
+    http.get('/api/v1/orders', () => HttpResponse.json([order])),
+    http.post('/api/v1/orders/o1/cancel', () => {
+      server.use(http.get('/api/v1/orders', () => new HttpResponse(null, { status: 503 })))
+      return HttpResponse.json(cancelled)
+    }),
+  )
+  const user = show(signedIn, <Orders />)
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByText(/This list may be out of date/)).toBeInTheDocument()
+  expect(screen.getByText('Cancelled')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument()
+})
+
 it('forgets a customer whose token is refused when they cancel', async () => {
   server.use(
     http.get('/api/v1/orders', () => HttpResponse.json([order])),
@@ -405,10 +598,10 @@ it('forgets a customer whose token is refused when they cancel', async () => {
 })
 
 it('uses a new ID after an unanswered order was cancelled from the list', async () => {
-  const id = orderIdFor('lamp')
+  const id = orderIdFor('lamp', 'ada')
   server.use(http.post('/api/v1/orders/:id/cancel', () => HttpResponse.json({ ...cancelled, id })))
 
   await cancelOrder(getToken, { ...order, id })
 
-  expect(orderIdFor('lamp')).not.toBe(id)
+  expect(orderIdFor('lamp', 'ada')).not.toBe(id)
 })

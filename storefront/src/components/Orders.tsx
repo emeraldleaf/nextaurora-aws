@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
 import { ApiError } from '@/api/client'
-import { ordersQuery } from '@/api/orders'
+import { ordersQuery, type Order } from '@/api/orders'
 import { useCustomer, type SignedInCustomer } from '@/customer/customer'
 import { formatPrice } from '@/formatPrice'
 
@@ -14,7 +14,7 @@ export function Orders() {
 
   return (
     <section className="mx-auto max-w-5xl p-6">
-      <h1 className="mb-6 text-2xl font-semibold">Your orders</h1>
+      <h1 tabIndex={-1} className="mb-6 text-2xl font-semibold">Your orders</h1>
       {customer.status === 'signedIn' ? (
         <OrderList customer={customer} />
       ) : customer.status === 'signedOut' ? (
@@ -43,23 +43,30 @@ function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
     if (isRefused) forget()
   }, [isRefused, forget])
 
-  if (error) {
-    return (
-      <p role="alert" className="text-red-700">
-        Couldn&apos;t load your orders. Please try again in a minute.
-        <ErrorId error={error} />
-      </p>
-    )
-  }
+  const failure = error && (
+    <p role="alert" className="mb-3 text-red-700">
+      {orders ? "Couldn't check for changes. This list may be out of date." : "Couldn't load your orders. Please try again in a minute."}
+      <ErrorId error={error} />
+    </p>
+  )
   if (!orders) {
-    return (
+    return failure ?? (
       <p role="status" className="text-zinc-600">
         Loading your orders…
       </p>
     )
   }
-  if (orders.length === 0) return <p className="text-zinc-600">You haven&apos;t ordered anything yet.</p>
 
+  return (
+    <>
+      {/* Orders that are already there stay when loading them again fails, with what became of a cancellation. */}
+      {failure}
+      {orders.length === 0 ? <p className="text-zinc-600">You haven&apos;t ordered anything yet.</p> : <OrderCards orders={orders} customer={customer} />}
+    </>
+  )
+}
+
+function OrderCards({ orders, customer }: Readonly<{ orders: Order[]; customer: SignedInCustomer }>) {
   return (
     <>
       <p className="mb-3 text-sm text-zinc-600">Newest first</p>
@@ -67,7 +74,7 @@ function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
         {orders.map((order) => (
           <li key={order.id} className="rounded-lg border border-zinc-200 bg-white p-4 shadow-sm">
             <div className="flex items-baseline justify-between gap-2">
-              <h2 id={`order-${order.id}`} className="font-medium">
+              <h2 id={`order-${order.id}`} tabIndex={-1} className="font-medium">
                 Order {order.id.slice(0, 8)}
               </h2>
               <span className="text-sm font-semibold">{formatPrice(order.total, order.currency)}</span>

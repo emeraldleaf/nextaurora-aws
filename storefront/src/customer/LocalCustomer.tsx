@@ -7,6 +7,7 @@ const ignore = () => undefined
 // The API on a developer's machine treats every request as this one customer, whatever the token.
 const customer: Customer = {
   status: 'signedIn',
+  id: 'local',
   name: 'Local customer',
   getToken: () => Promise.resolve('local'),
   signOut: ignore,

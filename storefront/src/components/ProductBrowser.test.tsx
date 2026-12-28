@@ -69,6 +69,7 @@ it('hides the details when the API fails, and shows the ID that finds them', asy
 
   expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't load products.*Error ID: JEgLqipKiYcEMLQ=/)
   expect(screen.queryByText(/secret detail/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Loading products/)).not.toBeInTheDocument()
 })
 
 it('searches once, after the typing pauses', async () => {

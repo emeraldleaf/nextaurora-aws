@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { ApiError } from '@/api/client'
-import { cancelOrder, isWorthRepeating, ordersKey, type Order } from '@/api/orders'
+import { cancelOrder, ordersKey, ordersQuery, sendingAnOrder, type Order } from '@/api/orders'
 import { productsKey } from '@/api/products'
 import type { SignedInCustomer } from '@/customer/customer'
 
@@ -12,12 +12,18 @@ export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: 
   const queryClient = useQueryClient()
   const [isAsking, setIsAsking] = useState(false)
   const cancel = useMutation({
+    ...sendingAnOrder,
     mutationFn: () => cancelOrder(customer.getToken, order),
-    retry: isWorthRepeating,
+    onSuccess: (cancelled) => {
+      // The buttons go now, and with them the place of somebody who uses the keyboard.
+      document.getElementById(describedBy)?.focus()
+      // From the answer itself, so it is right even when the list below cannot be loaded again.
+      queryClient.setQueryData(ordersQuery(customer.getToken).queryKey, (list) => list?.map((o) => (o.id === cancelled.id ? cancelled : o)))
+    },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) customer.forget()
     },
-    // Waits for the new list, so the buttons do not come back for a moment in between.
+    // Without an answer, the new list may show that it worked. So it waits for that before it says it failed.
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: productsKey })
       return queryClient.invalidateQueries({ queryKey: ordersKey })

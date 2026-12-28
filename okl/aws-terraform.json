@@ -1024,7 +1024,7 @@
    "repo": "nextaurora-aws",
    "tags": "aws,react,security",
    "title": "A browser app may call Cognito's /oauth2/token itself, but its content security policy must allow that domain",
-   "body": "The token endpoint answers with Access-Control-Allow-Origin: *, so code flow with PKCE needs no server of our own and no CORS setting. The redirects to /oauth2/authorize and /logout are page loads, which connect-src does not cover. Only the token request is a fetch. Signing out is GET /logout with client_id and logout_uri, not the standard end_session parameters, so OIDC libraries need a hand-written address for it.",
+   "body": "The token endpoint answers with Access-Control-Allow-Origin: *, so code flow with PKCE needs no server of our own and no CORS setting. The redirects to /oauth2/authorize and /logout are page loads, which connect-src does not cover. Only the requests to /oauth2/token and /oauth2/revoke are fetches. Signing out is GET /logout with client_id and logout_uri, not the standard end_session parameters, so OIDC libraries need a hand-written address for it.",
    "symptom": "sign-in returns to the app with a code and then fails, with a content security policy error in the console",
    "fix": "add the user pool's domain to connect-src, and build the /logout address yourself",
    "aliases": [
@@ -1134,7 +1134,7 @@
    "repo": "nextaurora-aws",
    "tags": "react,frontend",
    "title": "Keep the ID of an unanswered request outside the component, until there is an answer",
-   "body": "An ID made by the browser makes a request safe to repeat only while the browser remembers it. Component state is gone after a reload, a visit to another page, or a list that is drawn again, and that is what people do when an answer does not come. The next click then makes a new ID and a second order. Choose the ID once per click and hand it to the request, because a retry that looks it up again may find it gone: another attempt was answered first. Forget it only on success or a clear refusal, and only if it is still the same ID. Keep the button while an order is unanswered, even when that order took the last item.",
+   "body": "An ID made by the browser makes a request safe to repeat only while the browser remembers it. Component state is gone after a reload, a visit to another page, or a list that is drawn again, and that is what people do when an answer does not come. The next click then makes a new ID and a second order. Choose the ID once per click and hand it to the request, because a retry that looks it up again may find it gone: another attempt was answered first. Forget it only on success or a clear refusal, and only if it is still the same ID. Keep the button while an order is unanswered, even when that order took the last item. Store the ID under the customer's own ID: under the product alone, the next customer in the tab is refused with it, and forgetting it at sign-out lets the same customer order twice.",
    "symptom": "useState(() => crypto.randomUUID()) or useRef for an idempotency key, or a mutationFn that reads or makes the key itself",
    "fix": "store the ID in sessionStorage before sending, pass it to the mutation as a variable so that retries reuse it, and remove it on success or on a 400 or 409 only if it is still the same ID",
    "aliases": [
@@ -1146,7 +1146,7 @@
     "send an idempotency key from React",
     "retry a failed checkout"
    ],
-   "found_by": "okl review of the orders change, then CodeRabbit on pull request 16; storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26)"
+   "found_by": "okl review of the orders change, then CodeRabbit on pull request 16, then an okl review that found the second order after signing out and in (2026-12-28); storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26)"
   },
   {
    "key": "deploy_the_column_before_the_code",
@@ -1322,6 +1322,29 @@
    "found_by": "oidc-client-ts 3.5.0, SilentRenewService and OidcClientSettingsStore, and the store in Chromium with the token request blocked at renewal (2026-12-27)"
   },
   {
+   "key": "oidc_client_keeps_renewing_after_unmount",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "frontend,react",
+   "title": "oidc-client-ts keeps renewing after its component is gone: give each test a clock that stops with it",
+   "body": "why: UserManager renews on a setInterval of at most 5 seconds that compares with Date.now(), and react-oidc-context does not stop it when AuthProvider unmounts. In a test file, a customer from one test is still there in the next ones. When one of those moves the date ahead, the old manager renews too: it sends its own refresh token to that test's handler, or, without one, opens a hidden iframe and leaves an oidc.<state> entry in sessionStorage. It only happens when the file runs for more than 5 seconds, so it fails on a slow CI machine and passes on a laptop.",
+   "symptom": "a sign-in test that passes locally and fails in CI, with a token from another test in the log, or one entry too many in sessionStorage",
+   "fix": "start vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], shouldAdvanceTime: true }) in beforeEach for the whole file and vi.useRealTimers() in afterEach. In the page itself one manager lives as long as the page, so nothing has to change there",
+   "aliases": [
+    "automaticSilentRenew",
+    "flaky sign-in test",
+    "stopSilentRenew",
+    "test pollution"
+   ],
+   "triggers": [
+    "test sign-in with oidc-client-ts",
+    "a test fails only in CI",
+    "use fake timers with react-oidc-context"
+   ],
+   "found_by": "CI run of pull request 66 failed once; repeated locally with a wait of 6 seconds in the test, and passed with the same wait once every test had its own clock (2026-12-28)"
+  },
+  {
    "key": "cognito_prompt_none_after_reload",
    "type": "Rule",
    "scope": "org",
@@ -1343,6 +1366,29 @@
     "why do I have to click sign in again after a refresh"
    ],
    "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/authorization-endpoint.html, cognito-set-up-sign-in-surface.html and managing-user-sessions.html, and a request without a session to this store's own sign-in domain (2026-12-27)"
+  },
+  {
+   "key": "cognito_logout_revokes_no_tokens",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security,frontend",
+   "title": "Cognito's /logout ends the session cookie and revokes no tokens: call /oauth2/revoke first",
+   "body": "why: after /logout a copied refresh token still gives new access tokens until it runs out. POST {login domain}/oauth2/revoke with token and client_id revokes one refresh token and the access tokens that came from it. A browser app without a client secret may call it: it answers cross-origin requests, and says 200 for an unknown token too. It does not revoke the customer's other refresh tokens, so every tab that keeps its own token has to revoke its own. An API Gateway JWT authorizer does not ask Cognito, so an access token that is already out works until it runs out.",
+   "symptom": "sign out sends the browser to /logout and nothing else, or a document says that signing out ends all access",
+   "fix": "revoke the refresh token with keepalive: true and then go to /logout; tell the other tabs with a BroadcastChannel; keep access tokens short",
+   "aliases": [
+    "oauth2/revoke",
+    "sign out does not revoke",
+    "token revocation",
+    "logout endpoint"
+   ],
+   "triggers": [
+    "add sign-out with Cognito",
+    "write down how long a stolen token works",
+    "sign out in every tab"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/logout-endpoint.html and revocation-endpoint.html (read 2026-12-28); a call from the live store's origin with a made-up token answered 200"
   },
   {
    "key": "cloudtrail_keeps_cognito_sign_in_ips",

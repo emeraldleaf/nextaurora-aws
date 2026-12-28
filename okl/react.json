@@ -110,6 +110,71 @@
     "show the reason from the API"
    ],
    "found_by": "storefront/src/api/client.ts and Ordering.test.tsx, checked by removing the fallback (2026-12-27)"
+  },
+  {
+   "key": "query_mutation_waits_offline",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "TanStack Query keeps a mutation while the browser is offline and sends it later, unless networkMode is always",
+   "body": "why: the default networkMode, online, pauses a mutation without a network. It runs when the network is back, without another click. For an order, that is a purchase that the customer may have given up on. A paused mutation is not an error either, so the page only looks busy. With always, one thing still waits: a retry in a tab that is hidden, until it is visible again (retryer.ts asks the focus manager).",
+   "symptom": "a button that stays busy while offline, and a request that is sent after reconnecting",
+   "fix": "set networkMode: 'always' on mutations that spend money or cannot be taken back, show the failure, and let the customer click again with the same ID",
+   "aliases": [
+    "networkMode",
+    "paused mutation",
+    "resumePausedMutations",
+    "offline order"
+   ],
+   "triggers": [
+    "write a mutation that places an order",
+    "what happens to a click while offline"
+   ],
+   "found_by": "@tanstack/react-query 5 in this store: 0 requests while offline and 1 after reconnecting, without a click. Ordering.test.tsx holds it (2026-12-28)"
+  },
+  {
+   "key": "failed_refetch_still_has_data",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "A failed refetch sets error and keeps data: asking for error first removes a list that is still there",
+   "body": "why: TanStack Query keeps the last answer when loading it again fails. A component that returns the error message as soon as there is an error takes the list away, together with everything a customer did in it. In this store that removed 'Ordered.' after an order that had worked, so the next click was a second order.",
+   "symptom": "if (error) return <Error /> above the check for data",
+   "fix": "ask for data first, and show the error above data that is still there, in words that say it may be out of date",
+   "aliases": [
+    "refetch error",
+    "stale data with error",
+    "isError and data"
+   ],
+   "triggers": [
+    "show the error state of a query",
+    "invalidate a query after a mutation"
+   ],
+   "found_by": "storefront/src/components/ProductBrowser.tsx and Orders.tsx; two tests failed on the old code (2026-12-28)"
+  },
+  {
+   "key": "oidc_context_error_has_a_source",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "react-oidc-context keeps a failed renewal in auth.error as well: look at error.source before saying that a sign-in failed",
+   "body": "why: auth.error holds the last error of any kind. When the refresh token runs out, the timer's renewal fails and stays there, although the customer did nothing. error.source says where it came from: signinCallback after coming back from the sign-in page, renewSilent from the timer. innerError has the answer of the server. onSigninCallback runs only after a success, so after a failure the used code stays in the address, and loading the page again fails too.",
+   "symptom": "\"Couldn't sign you in\" in a tab that was open for hours, or ?code= still in the address after an error",
+   "fix": "show the message only when source is not renewSilent, and clean the address yourself when source is signinCallback",
+   "aliases": [
+    "auth.error",
+    "renewSilent",
+    "signinCallback",
+    "onSigninCallback"
+   ],
+   "triggers": [
+    "show sign-in errors with react-oidc-context",
+    "handle the end of a session"
+   ],
+   "found_by": "react-oidc-context 3.3.1, src/AuthProvider.tsx; CognitoCustomer.test.tsx failed on the old code for both (2026-12-28)"
   }
  ],
  "edges": []

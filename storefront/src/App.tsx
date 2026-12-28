@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { Link, Route, Switch, useLocation } from 'wouter'
 
 import { Orders } from './components/Orders'
@@ -10,7 +11,7 @@ import { useCustomer } from './customer/customer'
 function NotFound() {
   return (
     <section className="mx-auto max-w-5xl p-6">
-      <h1 className="text-2xl font-semibold">Page not found</h1>
+      <h1 tabIndex={-1} className="text-2xl font-semibold">Page not found</h1>
       <p className="mt-2 text-zinc-600">
         There is nothing at this address.{' '}
         <Link href="/" className="underline hover:text-zinc-900">
@@ -57,8 +58,30 @@ function Account() {
   )
 }
 
+/**
+ * A browser names a new page in the tab, and a screen reader starts to read it. The links here only change what
+ * is on the screen, so this does both. The headings have a tabIndex of -1: they can get the focus, but the Tab
+ * key does not stop there.
+ */
+function useNewPage(page: string) {
+  const main = useRef<HTMLElement>(null)
+  const shown = useRef(page)
+
+  useEffect(() => {
+    const heading = main.current?.querySelector('h1')
+    document.title = [heading?.textContent, 'NextAurora'].filter(Boolean).join(' · ')
+    // The first page came from the browser itself, which leaves the focus at the top.
+    if (shown.current === page) return
+    shown.current = page
+    heading?.focus()
+  }, [page])
+
+  return main
+}
+
 export function App() {
   const [page] = useLocation()
+  const main = useNewPage(page)
 
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900">
@@ -74,7 +97,7 @@ export function App() {
           <Account />
         </nav>
       </header>
-      <main className="flex-1">
+      <main ref={main} className="flex-1">
         {/* A new key means a new start, so an error on one page does not stay when the customer goes to another. */}
         <PageBoundary key={page}>
           <Switch>

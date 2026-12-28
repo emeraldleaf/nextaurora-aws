@@ -15,10 +15,10 @@ The pages customers see, in React and TypeScript. [Run it locally](../README.md#
 ## How a click becomes an order
 
 1. `OrderButton` takes an ID for the order from `orderIdFor`, which also keeps it in the tab's storage.
-2. `orderOne` sends it with a fresh token. If no answer comes, TanStack Query sends the same order again, up to two times.
+2. `orderOne` sends it with a fresh token. If no answer comes, TanStack Query sends the same order again, up to two times. Without a network it tries at once too, and then says that it failed. In a tab that nobody is looking at, it waits with trying again until they come back.
 3. The API has one order for each ID, so a repeated one changes nothing.
 4. With an answer, the ID is forgotten, and the products and orders are loaded again, because the stock has changed.
-5. Without one, the ID stays, even after a reload. The next click asks about the same order.
+5. Without one, the ID stays, even after a reload or signing out. The next click asks about the same order. It is kept under the customer's own ID, because the next one in this tab must not use it.
 
 ## Decisions
 
@@ -26,11 +26,12 @@ The pages customers see, in React and TypeScript. [Run it locally](../README.md#
 | --- | --- | --- |
 | TanStack Query holds everything that comes from the API. No component keeps a copy | A copy goes stale when the original is loaded again | One more library, instead of our own code for loading, repeating and refreshing |
 | No Redux or other store for shared state | The customer is the only thing that several pages share, and React's context is enough for one | Would need another look when there is a cart |
-| An Effect only for something outside React: a timer, the browser's storage and address, or a trip to Cognito. One more signs the customer out when the list of orders comes back refused | Anything else can be worked out while drawing, or belongs in the click | None |
+| An Effect only for something outside React: a timer, the browser's address, title and focus, another tab, a trip to Cognito, or a line in the log. One more signs the customer out when the list of orders comes back refused | Anything else can be worked out while drawing, or belongs in the click | None |
+| What is on the screen stays when loading it again fails, with a note above it | The answer to an order is next to its product. Without "Ordered.", a customer would click again, and that is a second order | The stock on the page may be old |
 | An error while drawing stops at the page | React would otherwise remove the header too, and leave a white screen | A small class, because React has no hook for it |
 | Tokens stay in memory | Any script that gets into the page can read the browser's storage | A reload has to ask Cognito again. With real customers and payments, move the tokens to a server, behind a cookie that scripts cannot read |
 | Prices and totals are shown as the API sent them | A total worked out here could differ from what the order says | None |
-| All pages in one file of about 104 KB, compressed | Splitting would save little on four small pages | Split by page when one of them needs a large library |
+| All pages in one file of about 105 KB, compressed | Splitting would save little on four small pages | Split by page when one of them needs a large library |
 | Folders by kind, not by feature | About twenty files, and each is easy to find | Split into `catalog` and `orders`, as in the API, when either gets a second page |
 
 ## Tests

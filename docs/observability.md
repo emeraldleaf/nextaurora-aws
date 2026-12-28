@@ -219,7 +219,7 @@ await fetch('/api/v1/session-events', {
 | `signedIn` | The customer comes back from the sign-in page |
 | `cameBack` | They loaded the page again, and Cognito still knew them |
 | `sawError` | An Error ID was on the screen, or a page could not be drawn |
-| `signedOut` | They clicked **Sign out** |
+| `signedOut` | They clicked **Sign out**, in this tab or in another one |
 
 The API accepts only these four, cuts the detail off after 300 characters, and takes the customer from the token and never from the message. If a report fails, the customer notices nothing.
 
@@ -245,7 +245,7 @@ filter ispresent(Scopes.1.SessionId)
 - **Which products a customer looked at.** The catalog is public, so those requests carry no token.
 - **The end of every session.** Somebody who closes the tab has not signed out, so the story just stops.
 - **Every error.** The store reports what failed on our side: an answer with an Error ID, or a page that could not be drawn. Without a network, the report cannot get out either.
-- **Signing out right after a laptop wakes up.** The token has run out by then, and the page is gone before there is a new one.
+- **Signing out right after a laptop wakes up.** The token has run out by then, and the store does not get a new one for somebody who is leaving.
 
 ### What it means for privacy
 

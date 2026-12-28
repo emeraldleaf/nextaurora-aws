@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -11,11 +11,13 @@ import { server } from '@/test/setup'
 import { App } from './App'
 
 afterEach(() => {
+  // First, or the page would follow the new address, and load the products once more during the next test.
+  cleanup()
   window.history.replaceState(null, '', '/')
   vi.restoreAllMocks()
 })
 
-const ada: Customer = { status: 'signedIn', name: 'Ada', getToken: () => Promise.resolve('the-token'), signOut: vi.fn(), forget: vi.fn() }
+const ada: Customer = { status: 'signedIn', id: 'ada', name: 'Ada', getToken: () => Promise.resolve('the-token'), signOut: vi.fn(), forget: vi.fn() }
 
 function openStore(path: string, customer: Customer = { status: 'unavailable' }) {
   window.history.replaceState(null, '', path)
@@ -55,10 +57,31 @@ it('tells everyone what it keeps about them, and how to have it deleted', async 
   expect(screen.getByRole('link', { name: 'emeraldleaf.dev' })).toHaveAttribute('href', 'https://emeraldleaf.dev/about/')
 })
 
+it('names a new page in the tab, and starts a screen reader at its heading', async () => {
+  server.use(
+    http.get('/api/v1/products', () => HttpResponse.json([])),
+    http.get('/api/v1/orders', () => HttpResponse.json([])),
+  )
+  openStore('/', ada)
+  await screen.findByText('No products yet.')
+  expect(document.title).toBe('Products · NextAurora')
+  expect(document.body).toHaveFocus()
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+
+  for (const page of ['Your data', 'Your orders']) {
+    await userEvent.click(screen.getByRole('link', { name: page }))
+
+    expect(document.title).toBe(`${page} · NextAurora`)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+  }
+  expect(await screen.findByText(/haven't ordered anything/)).toBeInTheDocument()
+})
+
 it('says so when there is no page at the address, and asks the API for nothing', () => {
   openStore('/nope')
 
   expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+  expect(document.title).toBe('Page not found · NextAurora')
   expect(screen.getByRole('link', { name: 'See the products' })).toHaveAttribute('href', '/')
 })
 

@@ -43,7 +43,7 @@ const kept: { what: string; why: ReactNode; until: string }[] = [
 export function Privacy() {
   return (
     <section className="mx-auto max-w-3xl p-6">
-      <h1 className="text-2xl font-semibold">Your data</h1>
+      <h1 tabIndex={-1} className="text-2xl font-semibold">Your data</h1>
       <p className="mt-4">
         This store is a test app, built to show how it works. Nothing is sold or shipped, you never pay, and it never asks for a card
         or an address. An order here is only a record in a database.
@@ -71,7 +71,7 @@ export function Privacy() {
       <h2 className="mt-8 text-lg font-semibold">What is kept in your browser</h2>
       <p className="mt-2">
         Amazon&apos;s sign-in pages set the cookies they need to sign you in. The store remembers when you signed in, to keep
-        you signed in and your session together, and which order is still waiting for an answer. It forgets both when you close the tab.
+        you signed in and your session together, and which order of yours is still waiting for an answer. It forgets the first when you sign out, and both when you close the tab.
       </p>
 
       <h2 className="mt-8 text-lg font-semibold">See, correct or delete it</h2>
@@ -85,7 +85,7 @@ export function Privacy() {
       </p>
       <p className="mt-2">If you live in the EU or the UK, you can also complain to your data protection authority.</p>
 
-      <p className="mt-8 text-sm text-zinc-600">Last changed on December 27, 2026.</p>
+      <p className="mt-8 text-sm text-zinc-600">Last changed on December 28, 2026.</p>
     </section>
   )
 }

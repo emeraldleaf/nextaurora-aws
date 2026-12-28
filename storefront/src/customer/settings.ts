@@ -33,6 +33,7 @@ export function oidcSettings({ clientId, issuer, loginUrl }: SignInConfig): User
       issuer,
       authorization_endpoint: `${loginUrl}/oauth2/authorize`,
       token_endpoint: `${loginUrl}/oauth2/token`,
+      revocation_endpoint: `${loginUrl}/oauth2/revoke`,
     },
     // Tokens stay in memory. Browser storage can be read by any script that gets into the page. A
     // reload loses them. Cognito remembers the customer for an hour, so the page then asks it for new ones.

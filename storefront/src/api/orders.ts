@@ -36,21 +36,26 @@ async function placeOrder(getToken: GetToken, id: string, lines: { productId: st
 }
 
 // The ID of an order without an answer yet, kept until there is one. The page may be left or loaded
-// again in between, so it cannot live in the button. It is not a secret.
-const key = (productId: string) => `unanswered-order:${productId}`
+// again in between, so it cannot live in the button. It is not a secret, but it belongs to one customer: with
+// it, the next one in this tab would be refused, and without it, the same one could order twice.
+const key = (productId: string, customerId = '') => `unanswered-order:${productId}:${customerId}`
 
-export const hasUnansweredOrder = (productId: string) => window.sessionStorage.getItem(key(productId)) !== null
+/** While nobody is signed in, anybody's order counts. It may be theirs, and they need the way back in. */
+export const hasUnansweredOrder = (productId: string, customerId?: string) =>
+  Object.keys(window.sessionStorage).some((name) => name.startsWith(key(productId, customerId)))
 
-/** The ID to order with: a new one, or the last one for this product if its answer never came. */
-export function orderIdFor(productId: string) {
-  const id = window.sessionStorage.getItem(key(productId)) ?? crypto.randomUUID()
-  window.sessionStorage.setItem(key(productId), id)
+/** The ID to order with: a new one, or this customer's last one for the product if its answer never came. */
+export function orderIdFor(productId: string, customerId: string) {
+  const id = window.sessionStorage.getItem(key(productId, customerId)) ?? crypto.randomUUID()
+  window.sessionStorage.setItem(key(productId, customerId), id)
   return id
 }
 
-// Another click may have been answered first, and a newer order may have started since.
-function forgetOrder(productId: string, id: string) {
-  if (window.sessionStorage.getItem(key(productId)) === id) window.sessionStorage.removeItem(key(productId))
+// By the ID and not by the product: a newer order for the same product may have started since.
+function forgetOrder(id: string) {
+  for (const [name, value] of Object.entries(window.sessionStorage)) {
+    if (value === id) window.sessionStorage.removeItem(name)
+  }
 }
 
 /** Cancelling the same order again gives the same answer, so this is safe to repeat. */
@@ -60,7 +65,7 @@ export async function cancelOrder(getToken: GetToken, { id }: Order) {
     headers: await signedInHeaders(getToken),
   })
   // Its answer may never have come. The next click on "Order one" is for a new order.
-  for (const { productId } of order.lines) forgetOrder(productId, id)
+  forgetOrder(id)
   return order
 }
 
@@ -68,14 +73,20 @@ export async function cancelOrder(getToken: GetToken, { id }: Order) {
 export async function orderOne(getToken: GetToken, productId: string, id: string) {
   try {
     const order = await placeOrder(getToken, id, [{ productId, quantity: 1 }])
-    forgetOrder(productId, id)
+    forgetOrder(id)
     return order
   } catch (error) {
     // The store said no, so there is no order with this ID. A 401 or 429 comes before the store.
-    if (error instanceof ApiError && [400, 409].includes(error.status)) forgetOrder(productId, id)
+    if (error instanceof ApiError && [400, 409].includes(error.status)) forgetOrder(id)
     throw error
   }
 }
+
+/**
+ * How a click that changes an order is sent. By default, a click without a network waits, and is sent whenever
+ * the network is back, with nobody watching. "always" tries at once, so the customer reads that it failed.
+ */
+export const sendingAnOrder = { networkMode: 'always', retry: isWorthRepeating } as const
 
 // Yes when the answer got lost, or the API was busy or broken. No when it understood and refused.
 export function isWorthRepeating(failures: number, error: Error) {

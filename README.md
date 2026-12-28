@@ -138,7 +138,7 @@ sequenceDiagram
 ```
 
 - **The function never checks a token itself.** API Gateway does that first, with Cognito's public keys, so a bad request costs almost nothing. The function has no internet access, so it could not fetch those keys. Only API Gateway may call it, and it answers 401 when there is no customer.
-- **A token lasts 15 minutes, but the customer stays signed in.** API Gateway cannot cancel a token, so a short life limits what a stolen one can do. The page renews it a minute before it runs out, for up to 8 hours after signing in. If that fails, as on a laptop that has just woken up without a network, the next request renews it first.
+- **A token lasts 15 minutes, but the customer stays signed in.** API Gateway cannot cancel a token, so a short life limits what a stolen one can do. The page renews it a minute before it runs out, for up to 8 hours after signing in. Signing out asks Cognito to cancel the token that gets the new ones, in every open tab. If renewing fails, as on a laptop that has just woken up without a network, the next request renews it first.
 - **Tokens stay in the page's memory**, not in browser storage, where any script that gets into the page could read them. A reload loses them. Cognito remembers the customer for an hour after they signed in, so the page then asks it for new ones, and nobody has to click. After that hour, a reload means signing in again. A server that holds the tokens and gives the browser a cookie would do without this trip to Cognito. That is the better choice for a real shop, and one more thing to run.
 - **The browser makes up the order's ID.** A double click or a retry sends the same ID, and gets the first order back. The browser keeps the ID until there is an answer, so this also holds after a reload.
 - **The function looks for an earlier copy only after it has the lock.** If two copies arrive together and both look first, both find nothing. Behind the lock, the second one waits and then finds the first one's order.
@@ -293,7 +293,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Logging | An exception is logged once, with its file and line, under the ID the customer sees, and the customer learns nothing else. The migrate function logs its migrations, and not every query | 4 |
 | Sessions | An error is in the session it happened in, a visitor has no session, a reload stays in it, and nobody can write into somebody else's | 21 |
 | Tracing | A traced request arrives at the collector, with its IDs and its exception, others send nothing, and nobody can choose the trace | 11 |
-| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 61 |
+| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 82 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 21 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
@@ -379,7 +379,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | A script that does not belong runs in a page | The browser is told to run scripts from this site only, and never to show the store inside another one |
 | Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
 | Someone guesses or steals a password | Everyone needs a second step from an authenticator app. New customers set it up right after they confirm their email address, and cannot get in before they do. Cognito makes each wrong guess wait longer, up to about 15 minutes, and a failed sign-in does not say whether the address has an account. Signing up does. Our code never sees a password |
-| Someone uses a customer's token | It works for 15 minutes at most, and stays in the page's memory. It can call this API and read the customer's own email address, but cannot change the account |
+| Someone uses a customer's token | Both kinds stay in the page's memory. The one for the API works for 15 minutes at most. It can call this API and read the customer's own email address, but cannot change the account. The one that gets new tokens works for up to 8 hours. Signing out asks Cognito to cancel the one that the page has |
 | A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. A test signs in as two customers to prove it |
 | Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
 | One customer takes all the stock | A customer can have 5 of each product at most, counting all orders they have not cancelled. The count happens while the product is locked, so many orders at once do not get around it. Somebody with several accounts still can, until there are payments |

@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'wouter'
 
 import { ApiError } from '@/api/client'
-import { hasUnansweredOrder, isWorthRepeating, orderIdFor, orderOne, ordersKey } from '@/api/orders'
+import { hasUnansweredOrder, orderIdFor, orderOne, ordersKey, sendingAnOrder } from '@/api/orders'
 import { productsKey, type Product } from '@/api/products'
 import { useCustomer } from '@/customer/customer'
 
@@ -15,9 +15,9 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
   const customer = useCustomer()
   const queryClient = useQueryClient()
   const order = useMutation({
+    ...sendingAnOrder,
     // The ID comes in from the click. Made here, every retry would get a new one, and be a new order.
     mutationFn: ({ getToken, id }: { getToken: () => Promise<string>; id: string }) => orderOne(getToken, product.id, id),
-    retry: isWorthRepeating,
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401 && customer.status === 'signedIn') customer.forget()
     },
@@ -32,7 +32,7 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
   if (customer.status !== 'signedIn' && customer.status !== 'signedOut') return null
 
   // An order without an answer may have taken the last one, so asking again must stay possible.
-  const canOrder = product.isAvailable || hasUnansweredOrder(product.id)
+  const canOrder = product.isAvailable || hasUnansweredOrder(product.id, customer.status === 'signedIn' ? customer.id : undefined)
   const label = product.isAvailable ? 'Order one' : 'Try order again'
 
   if (customer.status === 'signedOut') {
@@ -52,7 +52,7 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
           aria-label={`${label} ${product.name}`}
           disabled={order.isPending}
           onClick={() => {
-            order.mutate({ getToken: customer.getToken, id: orderIdFor(product.id) })
+            order.mutate({ getToken: customer.getToken, id: orderIdFor(product.id, customer.id) })
           }}
         >
           {order.isPending ? 'Ordering…' : label}

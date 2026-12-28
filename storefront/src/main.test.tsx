@@ -19,6 +19,8 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = ''
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it('has a customer who is always signed in on a developer’s machine', async () => {
@@ -48,4 +50,18 @@ it('still shows the products on AWS when the settings for signing in are missing
   expect(await screen.findByText('No products yet.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
   expect(screen.queryByText('Local customer')).not.toBeInTheDocument()
+})
+
+it('still shows the products on AWS in a browser that blocks storage', async () => {
+  const refuse = () => {
+    throw new DOMException('The operation is insecure.', 'SecurityError')
+  }
+  // Firefox refuses this too, and only naming it at the top of a file would stop the whole page.
+  vi.stubGlobal('BroadcastChannel', vi.fn(refuse))
+  vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(refuse)
+
+  await start({ onAws: true })
+
+  expect(await screen.findByText('No products yet.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
 })

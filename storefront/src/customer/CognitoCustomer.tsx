@@ -19,16 +19,17 @@ interface Trip {
 }
 
 // Cognito always returns to the front page, with a code in the address. Go back to where the customer
-// was, which also takes the code out of the address.
-function returnToPage(answer?: User | ErrorResponse) {
+// was, which also takes the code out of the address. Without an answer that says where that was, stay on
+// the front page.
+function returnToPage(state?: unknown) {
   // Only the page, as text, is what the version before this one saved. Somebody may be at Cognito right now.
-  const trip = answer?.state as Trip | string | undefined
+  const trip = state as Trip | string | undefined
   navigate((typeof trip === 'string' ? trip : trip?.page) ?? '/', { replace: true })
 }
 
 // The library calls this once for every trip to Cognito that worked, and not when it renews a token.
 function arrive(user?: User) {
-  returnToPage(user)
+  returnToPage(user?.state)
   if (!user) return
   const trip = user.state as Partial<Trip> | undefined
   // Before anything is sent, so that the first request is part of the session too.
@@ -76,15 +77,78 @@ async function validToken(user: User, manager: UserManager) {
   throw new ApiError(401)
 }
 
+// Every open tab has tokens of its own, so signing out in one of them has to reach the others too. Opened only
+// when somebody can sign in: a browser that blocks storage refuses it, and the store has to start there too.
+let channel: BroadcastChannel | undefined
+const signOuts = () => (channel ??= new BroadcastChannel('signed-out'))
+
+/** Leaves no way back in for the next person at this computer. */
+function endSession(user: User | null | undefined, manager: UserManager) {
+  if (user) {
+    // Once for each session. A token that arrives after its end has to go too, but is no second sign-out.
+    if (sessionStart.read() !== null) {
+      // With the token as it is. Renewing it here could finish after the customer is gone, and bring them back.
+      void reportEvent(() => Promise.resolve(user.access_token), { kind: 'signedOut' })
+    }
+    void revokeRefreshToken(user, manager)
+  }
+  // Also in a tab whose token was refused before. It would still sign in whoever is next.
+  sessionStart.forget()
+}
+
+/**
+ * Cognito's sign-out page leaves tokens alone, and this one gets new tokens for up to 8 hours. API Gateway
+ * cannot take back the token it got last, so that one still works until it runs out.
+ */
+async function revokeRefreshToken({ refresh_token: token }: User, { settings }: UserManager) {
+  const address = settings.metadata?.revocation_endpoint
+  if (!token || !address) return
+  try {
+    // "keepalive" lets the browser finish this while it leaves the page.
+    await fetch(address, { method: 'POST', body: new URLSearchParams({ token, client_id: settings.client_id }), keepalive: true })
+  } catch {
+    // The customer wants to leave, and must not be kept here by a bad network.
+  }
+}
+
+/** Whether the customer signed out in another tab since this page was loaded. */
+function useSignOutElsewhere(manager: UserManager) {
+  const { user } = useAuth()
+  const [isOver, setIsOver] = useState(false)
+
+  useEffect(() => {
+    const onSignOut = () => {
+      setIsOver(true)
+    }
+    signOuts().addEventListener('message', onSignOut)
+    return () => {
+      signOuts().removeEventListener('message', onSignOut)
+    }
+  }, [])
+
+  // Runs again for a customer who arrives later: Cognito's answer to a sign-in or a renewal may still have been
+  // on its way. Whoever signs in after this does it on a new page, because Cognito's page comes in between.
+  useEffect(() => {
+    if (!isOver) return
+    endSession(user, manager)
+    if (user) void manager.removeUser()
+  }, [isOver, user, manager])
+
+  return isOver
+}
+
 function Provider({ config, manager, children }: Readonly<{ config: SignInConfig; manager: UserManager; children: ReactNode }>) {
   const auth = useAuth()
   const isAsking = useSignInAfterReload(manager)
-  const refusal = auth.error?.innerError
-  const forgotten = refusal instanceof ErrorResponse && refusal.error === 'login_required' ? refusal : undefined
+  const isOver = useSignOutElsewhere(manager)
+  const { error } = auth
+  const answer = error?.innerError instanceof ErrorResponse ? error.innerError : undefined
+  const isBackWithError = error?.source === 'signinCallback'
 
+  // The code in the address works once. Left there, loading the page again would fail as well.
   useEffect(() => {
-    if (forgotten) returnToPage(forgotten)
-  }, [forgotten])
+    if (isBackWithError) returnToPage(answer?.state)
+  }, [isBackWithError, answer])
 
   // Every component that asks who the customer is draws again when this object changes, so make a new one
   // only when something in it did.
@@ -93,15 +157,17 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
       void auth.removeUser()
     }
     const { user } = auth
-    if (user) {
+    // Nothing of a customer who signed out elsewhere, not even until this tab has let go of them.
+    if (user && !isOver) {
       return {
         status: 'signedIn',
+        id: user.profile.sub,
         name: user.profile.email ?? 'Signed in',
         getToken: () => validToken(user, manager),
         forget,
         signOut: () => {
-          void reportEvent(() => validToken(user, manager), { kind: 'signedOut' })
-          sessionStart.forget()
+          endSession(user, manager)
+          signOuts().postMessage('')
           // Cognito's own address for this. It has to forget the customer too, or "Sign in" would let
           // the next person at this computer straight back in.
           const query = new URLSearchParams({ client_id: config.clientId, logout_uri: storeUrl() })
@@ -112,14 +178,15 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
     if (auth.isLoading || isAsking) return { status: 'loading' }
     return {
       status: 'signedOut',
-      // Being forgotten after an hour is normal, and no failure to tell them about.
-      failed: auth.error !== undefined && !forgotten,
+      // Being forgotten is normal, and no failure to tell them about: after a reload once an hour has passed,
+      // and in an open tab once 8 hours have, when Cognito no longer renews the token.
+      failed: error !== undefined && error.source !== 'renewSilent' && answer?.error !== 'login_required',
       signIn: () => {
         const trip: Trip = { page: window.location.pathname, isReload: false }
         void auth.signinRedirect({ state: trip })
       },
     }
-  }, [auth, config, manager, isAsking, forgotten])
+  }, [auth, config, manager, isAsking, isOver, error, answer])
 
   return <CustomerContext value={customer}>{children}</CustomerContext>
 }
