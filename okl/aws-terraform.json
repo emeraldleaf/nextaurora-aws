@@ -1432,7 +1432,7 @@
    "repo": "nextaurora-aws",
    "tags": "aws,lambda,observability,tracing",
    "title": "One function and one database do not need tracing: join the logs by request ID first. If you trace anyway, use OpenTelemetry and Lambda's own collector, behind a switch",
-   "body": "HTTP APIs do not support X-Ray, so a trace starts at the function. Lambda's active tracing alone shows the start-up and the run, but no SQL. Seeing the SQL takes an OpenTelemetry SDK. The X-Ray SDKs and daemon only get security fixes since February 25, 2026, so do not start with those. An exporter over HTTPS cannot leave private subnets without NAT or an interface endpoint, which is billed by the hour. One over UDP hands the spans to the collector that Lambda runs next to the function. Whether that collector gets them out of such a network is not proven here yet. This project turned tracing on for a month from the end of December 2026, to learn it, and tracing_enabled turns it off.",
+   "body": "HTTP APIs do not support X-Ray, so a trace starts at the function. Lambda's active tracing alone shows the start-up and the run, but no SQL. Seeing the SQL takes an OpenTelemetry SDK. The X-Ray SDKs and daemon only get security fixes since February 25, 2026, so do not start with those. An exporter over HTTPS cannot leave private subnets without NAT or an interface endpoint, which is billed by the hour. One over UDP hands the spans to the collector that Lambda runs next to the function. That collector got them out of private subnets with no NAT and no X-Ray endpoint: seen on AWS on December 28, 2026 (UTC), with the app's segment and its SQL in the trace. This project turned tracing on for a month from the end of December 2026, to learn it, and tracing_enabled turns it off.",
    "symptom": "a plan that adds the X-Ray SDK to a new .NET function, or tracing to a single function because it is on a checklist",
    "fix": "one request ID in every log first; then OpenTelemetry with a simple processor and the X-Ray UDP exporter, xray:PutTraceSegments and xray:PutTelemetryRecords in the function's policy and its boundary, and one variable that switches all of it",
    "aliases": [
@@ -1444,7 +1444,7 @@
     "add tracing to a Lambda function",
     "should we use X-Ray"
    ],
-   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-services-lambda.html and https://aws.amazon.com/blogs/mt/using-vpc-endpoints-for-aws-x-ray/ (read 2026-12-27)"
+   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-services-lambda.html and https://aws.amazon.com/blogs/mt/using-vpc-endpoints-for-aws-x-ray/ (read 2026-12-27). Traces read back from X-Ray on AWS on 2026-12-28 (UTC)"
   },
   {
    "key": "cognito_session_id_from_auth_time",
@@ -1528,7 +1528,7 @@
    "triggers": [
     "search X-Ray by customer, session or request ID"
    ],
-   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-migration.html (read 2026-12-27). Not yet seen on AWS here"
+   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-migration.html (read 2026-12-27). On AWS on 2026-12-28 (UTC), a filter on request_id found its trace. session_id is listed the same way, but no signed-in request had been traced yet"
   },
   {
    "key": "otel_aspnetcore_handled_exceptions_and_user_agent",
