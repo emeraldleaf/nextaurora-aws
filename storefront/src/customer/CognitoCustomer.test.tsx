@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { OidcClient, UserManager } from 'oidc-client-ts'
@@ -135,8 +135,9 @@ it('says so when the sign-in does not work, and still shows the store', async ()
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn\'t sign you in')
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Products' })).toBeInTheDocument()
-  // The code works once. Left in the address, loading the page again would fail too.
-  expect(window.location.pathname + window.location.search).toBe('/')
+  // The code works once. Left in the address, loading the page again would fail too. React takes it out just
+  // after it has drawn the message.
+  await waitFor(() => { expect(window.location.pathname + window.location.search).toBe('/') })
 })
 
 it('ignores a code that this browser did not ask for', async () => {
@@ -146,7 +147,7 @@ it('ignores a code that this browser did not ask for', async () => {
 
   // No token request was expected, so one would fail this test.
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn\'t sign you in')
-  expect(window.location.search).toBe('')
+  await waitFor(() => { expect(window.location.search).toBe('') })
 })
 
 it('asks the customer to sign in before showing orders', async () => {

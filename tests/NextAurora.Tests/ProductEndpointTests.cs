@@ -9,6 +9,7 @@ using Xunit;
 
 namespace NextAurora.Tests;
 
+[Collection(TracingTests.OneAtATime)]
 public sealed class ProductEndpointTests(StoreFixture store) : IClassFixture<StoreFixture>
 {
     private const string Products = "/api/v1/products";

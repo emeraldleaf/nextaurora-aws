@@ -8,9 +8,16 @@ using Xunit;
 
 namespace NextAurora.Tests;
 
-/// <summary>Whether traces really reach the collector that Lambda runs next to the function.</summary>
+/// <summary>
+/// Whether traces really reach the collector that Lambda runs next to the function. An app that traces hears
+/// every other app in the process, so two of them at once get each other's messages. Classes with the same
+/// collection name never run at the same time, and every class that turns tracing on needs this one.
+/// </summary>
+[Collection(OneAtATime)]
 public class TracingTests
 {
+    internal const string OneAtATime = "Tracing";
+
     private const string TraceId = "5759e988bd862e3fe1be46a994272793";
     private const string Ada = "3f2a91c0-0000-0000-0000-000000000001";
 

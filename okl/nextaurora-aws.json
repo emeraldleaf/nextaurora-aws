@@ -282,6 +282,30 @@
     "an exception is logged twice"
    ],
    "found_by": "The source of ExceptionHandlerMiddleware in .NET 10; OrderEndpointTests.A_caller_who_does_not_ask_for_JSON_is_still_refused_and_not_failed (2026-12-27)"
+  },
+  {
+   "key": "tracing_tests_one_at_a_time",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,method",
+   "title": "Tests that turn OpenTelemetry on must not run at the same time: .NET's activities belong to the process, not to the app",
+   "body": "why: an ActivitySource has listeners from the whole process. Two test hosts with tracing on hear each other, although each has its own services. Two things go wrong. A sampled request of one test arrives at the collector of the other, so \"the first message is mine\" is wrong. And each app's ASP.NET Core instrumentation adds the exception to the same span, so the stack trace is in it twice. The message is then too long for macOS, which sends at most 9,216 bytes over UDP (net.inet.udp.maxdgram), and the exporter hides that error: nothing arrives. Linux takes 64 KB, so CI shows only the first problem, and only sometimes. An app without tracing disturbs nobody. On Lambda there is one app in a process.",
+   "symptom": "a trace test that fails now and then with another request's span, or that waits for a message that never comes, only on a Mac",
+   "fix": "give every test class that turns tracing on the same [Collection] name. xUnit never runs classes of one collection at the same time",
+   "aliases": [
+    "ActivitySource",
+    "ActivityListener",
+    "CollectionAttribute",
+    "net.inet.udp.maxdgram",
+    "XrayUdpExporter"
+   ],
+   "triggers": [
+    "test that a trace arrives",
+    "a flaky tracing test",
+    "turn on tracing in a WebApplicationFactory"
+   ],
+   "found_by": "One of 105 tests failed on main (run 52299363331); a span with one exception was 5,728 bytes and arrived, with two it did not (2026-12-28)"
   }
  ],
  "edges": []
