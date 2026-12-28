@@ -6,7 +6,9 @@
       "name": "Store and API",
       "configurations": ["API", "Store"],
       "preLaunchTask": "prepare",
-      "stopAll": true
+      "stopAll": true,
+      // First in the list, so it is what F5 starts until you choose something else.
+      "presentation": { "order": 1 }
     }
   ],
   "configurations": [
