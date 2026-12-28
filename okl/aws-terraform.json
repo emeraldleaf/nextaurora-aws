@@ -1431,10 +1431,10 @@
    "scope": "org",
    "repo": "nextaurora-aws",
    "tags": "aws,lambda,observability,tracing",
-   "title": "No tracing for one function and one database: join the logs by request ID, and add OpenTelemetry with the second service",
-   "body": "HTTP APIs do not support X-Ray, so a trace starts at the function. Lambda's active tracing alone adds a permission and shows the start-up and the run, but no SQL. Seeing the SQL takes an OpenTelemetry SDK, and the X-Ray SDKs and daemon only get security fixes since February 25, 2026, so do not start with those. From private subnets without NAT, the app can only reach X-Ray through an interface endpoint, which is billed by the hour. For a trace view during development, a local viewer that accepts OTLP needs none of this.",
+   "title": "One function and one database do not need tracing: join the logs by request ID first. If you trace anyway, use OpenTelemetry and Lambda's own collector, behind a switch",
+   "body": "HTTP APIs do not support X-Ray, so a trace starts at the function. Lambda's active tracing alone shows the start-up and the run, but no SQL. Seeing the SQL takes an OpenTelemetry SDK. The X-Ray SDKs and daemon only get security fixes since February 25, 2026, so do not start with those. An exporter over HTTPS cannot leave private subnets without NAT or an interface endpoint, which is billed by the hour. One over UDP hands the spans to the collector that Lambda runs next to the function. Whether that collector gets them out of such a network is not proven here yet. This project turned tracing on for a month from the end of December 2026, to learn it, and tracing_enabled turns it off.",
    "symptom": "a plan that adds the X-Ray SDK to a new .NET function, or tracing to a single function because it is on a checklist",
-   "fix": "one request ID in every log first; when a second service or a queue arrives, OpenTelemetry over OTLP",
+   "fix": "one request ID in every log first; then OpenTelemetry with a simple processor and the X-Ray UDP exporter, xray:PutTraceSegments and xray:PutTelemetryRecords in the function's policy and its boundary, and one variable that switches all of it",
    "aliases": [
     "X-Ray",
     "distributed tracing",
@@ -1467,6 +1467,90 @@
     "see what a customer did before an error"
    ],
    "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-step-up-authentication.html and https://repost.aws/knowledge-center/cognito-revoke-refresh-tokens (read 2026-12-27)"
+  },
+  {
+   "key": "xray_udp_exporter_breaks_silently_from_otel_1_18",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,lambda,dotnet,observability",
+   "title": "AWS.Distro.OpenTelemetry.Exporter.Xray.Udp 1.0.0 sends nothing with OpenTelemetry 1.18 or later, and shows no error: keep 1.17 and test that a trace arrives",
+   "body": "The exporter finds ProtobufOtlpTraceSerializer.WriteTraceData in OpenTelemetry.Exporter.OpenTelemetryProtocol by reflection. That method is internal, and got one more parameter in 1.18.0. NuGet allows the newer version, the build has no warning, requests work, and no trace is sent. The exporter only writes the problem to its own logger. Its main branch already copes with the new method, so look for a release after 1.0.0 before pinning.",
+   "symptom": "tracing is on, the permissions are right, and X-Ray only shows Lambda's own segments",
+   "fix": "Pin the OpenTelemetry packages to 1.17.0. Add a test that listens on a UDP port, passes it as the exporter's endpoint, sends a request with a sampled traceparent and looks for the trace ID in the base64 after 'T1S'. Outside Lambda the exporter ignores AWS_XRAY_DAEMON_ADDRESS, so pass the endpoint yourself.",
+   "aliases": [
+    "XrayUdpExporter",
+    "WriteTraceData not found",
+    "ADOT .NET UDP exporter"
+   ],
+   "triggers": [
+    "add OpenTelemetry to a .NET Lambda",
+    "update the OpenTelemetry packages",
+    "no traces in X-Ray"
+   ],
+   "found_by": "Reading the exporter's source, and a run against a UDP listener on 2026-12-27: 1.22.0 sent nothing, 1.17.0 sent every span"
+  },
+  {
+   "key": "lambda_otel_root_spans_must_be_dropped",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,lambda,dotnet,observability,cost",
+   "title": "In a .NET Lambda, sample with ParentBasedSampler(AlwaysOffSampler): otherwise each poll of the runtime API becomes a trace that X-Ray charges for",
+   "body": "The Lambda runtime client asks for the next request, and returns each answer, with HttpClient. With the System.Net.Http source on, both are spans without a parent. The default sampler records every span without a parent, so each request made two more traces, and Lambda's own sampling (one a second and 5%) no longer limited the bill. Following the parent only, the app records exactly what Lambda chose. That needs Lambda's trace as the parent: turn _X_AMZN_TRACE_ID into a traceparent header in PostMarshallRequestFeature.",
+   "symptom": "traces of GET /2018-06-01/runtime/invocation/next, or many more traces than requests",
+   "fix": ".SetSampler(new ParentBasedSampler(new AlwaysOffSampler())), and set features.Headers.TraceParent from Root, Parent and Sampled of _X_AMZN_TRACE_ID",
+   "aliases": [
+    "runtime/invocation/next span",
+    "OpenTelemetry sampler on Lambda"
+   ],
+   "triggers": [
+    "add OpenTelemetry to a .NET Lambda",
+    "trace HttpClient calls in Lambda",
+    "reduce X-Ray cost"
+   ],
+   "found_by": "A run through the Lambda entry point against a UDP listener on 2026-12-27: 8 messages before, 4 after, for the same two requests"
+  },
+  {
+   "key": "otel_attributes_need_xray_annotations_list",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,observability",
+   "title": "An OpenTelemetry attribute cannot be searched in X-Ray until its key is in the aws.xray.annotations attribute",
+   "body": "X-Ray turns span attributes into metadata, which is shown but not indexed. Keys listed in the string array attribute aws.xray.annotations become annotations, and a filter such as annotation[session_id] = \"...\" finds them. Only SERVER spans become segments. Others become subsegments.",
+   "symptom": "the value is visible in a trace, but a filter on it finds nothing",
+   "fix": "SetTag(\"aws.xray.annotations\", new[] { \"request_id\", \"session_id\" }) on the same span as the values",
+   "aliases": [
+    "X-Ray annotation",
+    "indexed attribute"
+   ],
+   "triggers": [
+    "search X-Ray by customer, session or request ID"
+   ],
+   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-migration.html (read 2026-12-27). Not yet seen on AWS here"
+  },
+  {
+   "key": "otel_aspnetcore_handled_exceptions_and_user_agent",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,observability,privacy",
+   "title": "OpenTelemetry's ASP.NET Core instrumentation leaves out an exception that UseExceptionHandler answered, and puts the browser's user agent in every trace",
+   "body": "With RecordException = true and UseExceptionHandler, a request that answered 500 had no exception event in version 1.17.0: only the database driver's own spans had one. The request span also gets user_agent.original without being asked, which is personal data that a privacy page has to mention. Query strings are already written as Redacted.",
+   "symptom": "a red request in X-Ray without a reason, or a user agent in a system that promised not to keep one",
+   "fix": "In EnrichWithHttpResponse: request.AddException(error) from IExceptionHandlerFeature, and request.SetTag(\"user_agent.original\", null). Test both with a request that fails.",
+   "aliases": [
+    "RecordException",
+    "user_agent.original",
+    "IExceptionHandlerFeature"
+   ],
+   "triggers": [
+    "add OpenTelemetry to an ASP.NET Core app",
+    "exceptions missing from traces",
+    "personal data in traces"
+   ],
+   "found_by": "Decoding the spans of a failing request sent through the Lambda entry point, 2026-12-28 UTC"
   }
  ],
  "edges": []

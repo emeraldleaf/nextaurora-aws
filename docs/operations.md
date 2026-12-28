@@ -35,6 +35,18 @@ fields @timestamp, @log, status, latencyMs, LogLevel, Message, Exception
 | sort @timestamp
 ```
 
+## See where the time went
+
+While `tracing_enabled` is on, AWS X-Ray draws a request as a timeline: starting the function, our code, and every query. In the CloudWatch console, open **Traces** and search for one of these:
+
+```
+annotation[request_id] = "PUT-THE-ID-HERE"
+annotation[session_id] = "PUT-THE-SESSION-HERE"
+service("nextaurora-api") AND responsetime > 1
+```
+
+Lambda traces the first request of each second, and one in 20 of the others. So on a busy day a request may have no trace, but it always has its log lines. X-Ray keeps traces for 30 days. [How a request gets there](observability.md#how-a-request-gets-to-x-ray) shows the code.
+
 ## What is in the log
 
 Each line is JSON, with a field of its own for every value, so a query can filter and count without reading text.
@@ -101,5 +113,4 @@ There are few `try` and `catch` blocks in this code, and that is on purpose. One
 | Not here | Why not | When |
 | --- | --- | --- |
 | An alarm for errors in the customer's browser | They are in the customer's session, but no email is sent | Before the first real customer |
-| Traces, which draw one request as a timeline | One function calls one database, so the log already says where the time went | With a second service, or a queue |
 | Serilog, or a paid logging service | .NET writes this log itself, and Lambda sends it to CloudWatch | When logs have to go somewhere else |

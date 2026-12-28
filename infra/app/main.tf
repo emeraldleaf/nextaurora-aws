@@ -62,11 +62,13 @@ module "api_function" {
   handler         = "NextAurora.Api"
   publish_dir     = local.publish_dir
   policy_template = "${path.root}/policies/fn-api.json.tftpl"
-  policy_values   = { db_secret_arn = one(module.database[*].secret_arn) }
+  policy_values   = { db_secret_arn = one(module.database[*].secret_arn), tracing = var.tracing_enabled }
 
   permissions_boundary_arn = local.function_boundary_arn
 
-  environment = local.database_access.environment
+  # Tracing has two halves. Lambda starts a trace, and the app adds its own part when this is set.
+  tracing     = var.tracing_enabled
+  environment = merge(local.database_access.environment, var.tracing_enabled ? { Tracing__Enabled = "true" } : {})
   vpc         = local.database_access.vpc
 
   # A new copy spends its first product request compiling and setting up, which needs processor time.

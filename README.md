@@ -27,7 +27,7 @@ However many copies of the app run at once, the last item is sold once.
 | What if a click is sent twice? | The same order sent 40 times at once was placed once, and 40 cancellations returned the stock once | [The picture](docs/order-once.excalidraw.svg) |
 | Who can deploy? | Only `main`, after its checks pass. No AWS keys are stored, and a pull request can only read AWS | [Security](#security) |
 | How do you find out what broke? | An email arrives, and its link opens a page that names the exception. One ID follows a request through every log | [When something goes wrong](docs/operations.md) |
-| What if a customer calls about a problem? | Their session is in the log as a story: signed in, ordered, saw an error, signed out | [How it is built](docs/observability.md) |
+| What if a customer calls about a problem? | Their session is in the log as a story: signed in, ordered, saw an error, signed out. X-Ray shows their requests as timelines | [How it is built](docs/observability.md) |
 | Is it one big ball of code? | No. Tests stop the build when a module reaches past another one's front door | [The code](#how-the-code-is-organized) |
 | What does it cost? | About $29 a month with the database on. One setting turns that off | [The database](#turn-the-database-on) |
 | Why not microservices? | One team and one database do not need them. [NextAurora](https://github.com/emeraldleaf/NextAurora) runs the same store as five services, to compare | [The modules](docs/modular-monolith.excalidraw.svg) |
@@ -92,6 +92,7 @@ flowchart LR
     end
 
     endpoint --> secret[Secrets Manager<br/>database password]
+    api -.->|timelines, while<br/>tracing_enabled is on| xray[X-Ray]
 ```
 
 The pages and the API share one address, so the browser sees a single site and the API needs no CORS settings. CloudFront keeps copies of the pages, but never of an API answer. It sends an address without a file ending, such as `/orders`, to the store's one page, which says so when there is nothing to show.
@@ -289,8 +290,9 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Health | The API starts and answers without a database | 1 |
 | Logging | An exception is logged once, under the ID the customer sees, and the customer learns nothing else | 3 |
 | Sessions | An error is in the session it happened in, a visitor has no session, and nobody can write into somebody else's | 14 |
+| Tracing | A traced request arrives at the collector, with its IDs and its exception, and others send nothing | 7 |
 | Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 60 |
-| Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 19 |
+| Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 21 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
 
@@ -379,7 +381,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. A test signs in as two customers to prove it |
 | Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
 | One customer takes all the stock | A customer can have 5 of each product at most, counting all orders they have not cancelled. The count happens while the product is locked, so many orders at once do not get around it. Somebody with several accounts still can, until there are payments |
-| Customers do not know what is kept about them | The [Your data](https://d38yluonbynlm6.cloudfront.net/privacy) page says what, why and for how long. There is no cookie banner, because the browser keeps nothing that needs one. What signed-in customers do is logged under a random ID for 14 days, to help them when something goes wrong |
+| Customers do not know what is kept about them | The [Your data](https://d38yluonbynlm6.cloudfront.net/privacy) page says what, why and for how long. There is no cookie banner, because the browser keeps nothing that needs one. What signed-in customers do is logged under a random ID for 14 days, to help them when something goes wrong. Timelines of requests are kept for 30 |
 | A package turns out to have a known weakness | The .NET build stops, and a check every Monday finds it when nobody is building. GitHub alerts the owner about the store's packages |
 | A flood of requests | AWS blocks common network attacks at no charge. CloudFront answers most requests for pages from its own copies. API Gateway allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
 | Failures nobody notices | An alarm sends an email after any 5xx error, and before the database's disk is full |
@@ -403,7 +405,7 @@ Each role gets only what it needs, and every policy is a file you can read:
 - `ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
 - `ci-apply` lists what a deployment changes. The role also gets the `ci-plan` policy, so the reads are written once. That one is attached as a policy of its own, `nextaurora-ci-reads`, because the two together are longer than the 10,240 characters AWS allows inside a role. AWS's policy checker says `apigateway:TagResource` does not exist, but creating the API's stage fails without it.
 - CloudFront and Cognito give their settings random IDs, so both roles name them by type and not by name. Only the function that sorts out page addresses is named. That is acceptable while this project has only one store. Neither role can list, read or change a single customer, but `ci-apply` can delete all of them at once, by deleting the user pool.
-- `fn-api` and `fn-migrate` are what each function may do.
+- `fn-api` and `fn-migrate` are what each function may do. Sending traces to X-Ray is allowed on `*`, because AWS has no narrower choice. It can only add traces, and not read any.
 - `fn-boundary` is a permissions boundary: the most any function may ever do, whatever its own policy says. `ci-apply` can only create or change a function role that carries it, and cannot edit or remove it. Without it, a deployment could write itself a role with full access and run code with it.
 
 A new kind of resource needs its read permissions in `ci-plan` and its write permissions in `ci-apply`. If a function needs something new, `fn-boundary` has to allow it as well. Those three live in `infra/bootstrap`, which CI cannot change, so apply it from your own machine before merging.
@@ -413,7 +415,7 @@ A new kind of resource needs its read permissions in `ci-plan` and its write per
 | `infra/bootstrap/policies/ci-plan.json.tftpl` | `account_id`, `region`, `state_bucket` (ARN), `state_key` |
 | `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above, and `fn_boundary` (ARN) |
 | `infra/bootstrap/policies/fn-boundary.json.tftpl` | `account_id`, `region` |
-| `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off) |
+| `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off), `tracing` |
 | `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`. Not deployed until the database is on, but the tests read it |
 
 Use them as `${state_bucket}` inside the JSON.

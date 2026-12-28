@@ -6,7 +6,12 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Inside Lambda this swaps Kestrel for the Lambda runtime. Everywhere else it does nothing.
 builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi, options =>
-    options.PostMarshallRequestFeature = (features, request, _) => RequestId.UseApiGatewayId(features, request));
+    options.PostMarshallRequestFeature = (features, request, _) =>
+    {
+        RequestId.UseApiGatewayId(features, request);
+        Tracing.ContinueLambdasTrace(features, Environment.GetEnvironmentVariable("_X_AMZN_TRACE_ID"));
+    });
+builder.Services.AddTracing(builder.Configuration);
 
 // An error tells the caller which request it was, and nothing about why. The log has the rest, under the
 // same ID. The default is a trace ID, which would be one more ID to match.

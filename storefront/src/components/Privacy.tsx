@@ -29,6 +29,11 @@ const kept: { what: string; why: ReactNode; until: string }[] = [
     until: '14 days',
   },
   {
+    what: 'How long requests took',
+    why: 'Timelines of some requests, to find out what was slow or failed. If you are signed in, they are saved under your session, without your IP address or email address.',
+    until: '30 days',
+  },
+  {
     what: 'Requests from everybody else',
     why: 'To find out why something failed. Nothing in them says who you are.',
     until: '14 days',

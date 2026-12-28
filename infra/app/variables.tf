@@ -16,6 +16,12 @@ variable "api_max_concurrency" {
   default     = null
 }
 
+variable "tracing_enabled" {
+  description = "Sends timelines of requests to AWS X-Ray: one a second, and 5% of the others. AWS charges $5 for a million traces, after the first 100,000 a month. Turning it off changes nothing else."
+  type        = bool
+  default     = true
+}
+
 variable "alarm_email" {
   description = "Who gets an email when the API fails. Empty means no alarm. It comes from a GitHub secret, because this repository is public."
   type        = string

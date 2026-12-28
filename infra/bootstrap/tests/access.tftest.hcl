@@ -129,7 +129,7 @@ run "deployments_cannot_widen_their_access" {
   assert {
     condition = alltrue([
       for action in flatten([for statement in jsondecode(aws_iam_policy.function_boundary.policy).Statement : statement.Action]) :
-      can(regex("^(logs|secretsmanager|ec2):[a-z]+$", lower(action)))
+      can(regex("^((logs|secretsmanager|ec2):[a-z]+|xray:put[a-z]+)$", lower(action)))
     ])
     error_message = "The boundary itself allows something no function needs."
   }

@@ -56,6 +56,12 @@ variable "timeout_seconds" {
   default     = 10
 }
 
+variable "tracing" {
+  description = "Whether Lambda sends traces to X-Ray. The function's policy must allow it."
+  type        = bool
+  default     = false
+}
+
 variable "max_concurrency" {
   description = "The most copies that may run at once. Leave it null for no limit of its own."
   type        = number

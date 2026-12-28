@@ -66,7 +66,7 @@ resource "aws_iam_role_policy" "this" {
 
 # The function itself. arm64 runs on AWS's own processors, which cost less than x86 for the same time.
 resource "aws_lambda_function" "this" {
-  #checkov:skip=CKV_AWS_50:One function and one database. The logs already show where the time goes.
+  #checkov:skip=CKV_AWS_50:The API is traced, see tracing_enabled. The migrate function runs once per deployment, and its log is enough.
   #checkov:skip=CKV_AWS_116:Every caller waits for the answer, so no failed event is left over to keep.
   #checkov:skip=CKV_AWS_173:The variables hold no secrets, and AWS encrypts them with its own key.
   #checkov:skip=CKV_AWS_272:Only the CI role can change the code, so signing would protect against nothing new.
@@ -89,6 +89,12 @@ resource "aws_lambda_function" "this" {
   logging_config {
     log_format = "JSON"
     log_group  = aws_cloudwatch_log_group.this.name
+  }
+
+  # "Active" makes Lambda trace one request a second, and 5% of any others. With "PassThrough" it only
+  # follows a caller that traces already, and API Gateway's HTTP APIs never do. So that means off.
+  tracing_config {
+    mode = var.tracing ? "Active" : "PassThrough"
   }
 
   # "dynamic" writes a block only when there is something to put in it. With the database off, the

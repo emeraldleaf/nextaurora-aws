@@ -18,6 +18,17 @@
       "Resource": "${db_secret_arn}"
     },
 %{ endif ~}
+%{ if tobool(tracing) ~}
+    {
+      "Sid": "SendTraces",
+      "Effect": "Allow",
+      "Action": [
+        "xray:PutTelemetryRecords",
+        "xray:PutTraceSegments"
+      ],
+      "Resource": "*"
+    },
+%{ endif ~}
     {
       "Sid": "LetLambdaJoinTheNetwork",
       "Effect": "Allow",

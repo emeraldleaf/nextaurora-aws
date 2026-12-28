@@ -99,6 +99,29 @@ run "alarm_on" {
   }
 }
 
+run "tracing_off" {
+  variables {
+    tracing_enabled = false
+  }
+
+  assert {
+    condition     = !strcontains(module.api_function.settings.policy, "xray:") && !contains(keys(module.api_function.settings.environment), "Tracing__Enabled") && module.api_function.settings.tracing == "PassThrough"
+    error_message = "Part of tracing is still on."
+  }
+}
+
+run "tracing_on" {
+  variables {
+    tracing_enabled = true
+  }
+
+  # Without any one of the three, there are no traces, and nothing says why.
+  assert {
+    condition     = strcontains(module.api_function.settings.policy, "xray:PutTraceSegments") && module.api_function.settings.environment["Tracing__Enabled"] == "true" && module.api_function.settings.tracing == "Active"
+    error_message = "Part of tracing is missing."
+  }
+}
+
 run "a_wrong_account_id_is_refused" {
   command = plan
 

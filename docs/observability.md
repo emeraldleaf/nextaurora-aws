@@ -7,6 +7,7 @@ A customer calls: "I tried to order, and it did not work." This page shows how t
 | What happened to this request? | [One ID](#one-id-for-each-request) on every log line, in the answer and on the customer's screen | [RequestId.cs](../src/NextAurora.Api/RequestId.cs) |
 | What went wrong in the code? | [One place](#errors-are-caught-in-one-place) that logs every unexpected exception, once | [Program.cs](../src/NextAurora.Api/Program.cs) |
 | What did this customer go through? | [Their session](#a-customers-session), from signing in to signing out | [CustomerSession.cs](../src/NextAurora.Api/CustomerSession.cs) |
+| Where did the time go? | [A trace](#how-a-request-gets-to-x-ray) in AWS X-Ray, as a timeline | [Tracing.cs](../src/NextAurora.Api/Tracing.cs) |
 | Does somebody have to look? | No. [An alarm](#somebody-hears-about-it) emails the owner | [alarm](../infra/app/modules/alarm/main.tf) |
 
 ```mermaid
@@ -16,10 +17,12 @@ flowchart LR
     gateway -->|one line for each request| gatewayLog[(API Gateway's log)]
     gateway -->|counts the 5xx answers| alarm[Alarm]
     api -->|JSON lines on the console| appLog[(App's log)]
+    api -->|a timeline of each request| xray[(X-Ray)]
     appLog --> dashboard[Dashboard]
     gatewayLog -->|when no code ran| owner
     alarm -->|email with a link| owner([Owner])
     owner --> dashboard
+    owner -->|"search by Error ID<br/>or session"| xray
 ```
 
 ## Every log line is JSON
@@ -210,7 +213,112 @@ filter ispresent(Scopes.1.SessionId)
 
 ### What it means for privacy
 
-The log has the customer's random ID. The app never writes their email address or IP address to it. The browser's own words for a page that failed are in it too, so keep customers' data out of error messages. Only somebody who can open Cognito can tell whose it is. It is deleted after 14 days, and the store's [own page about data](https://d38yluonbynlm6.cloudfront.net/privacy) says all of this.
+The log has the customer's random ID, and a trace has their session. The app never writes their email address or IP address to either. The browser's own words for a page that failed are in it too, so keep customers' data out of error messages. Only somebody who can open Cognito can tell whose it is. The log is deleted after 14 days and a trace after 30, and the store's [own page about data](https://d38yluonbynlm6.cloudfront.net/privacy) says all of this.
+
+## How a request gets to X-Ray
+
+A log says what happened. A trace says how long each part took, and what was waiting for what. This is the first order in a new copy of the app, measured on a developer's machine:
+
+| Starts at | Takes | What | Why |
+| --- | --- | --- | --- |
+| 0 ms | 160 ms | `PUT /api/v1/orders/{id:guid}` | The whole request |
+| 69 ms | 2.5 ms | `SELECT … FROM catalog."Products" … ` | Locks the products. A second buyer waits here |
+| 106 ms | 2.7 ms | `UPDATE catalog."Products" SET "StockQuantity" = @p0 …` | Takes the stock |
+| 120 ms | 0.3 ms | `SELECT … FROM orders."Orders" …` | Is this a repeat of an earlier order? |
+| 138 ms | 0.3 ms | `SELECT … sum(o0."Quantity") …` | Does the customer have too many already? |
+| 154 ms | 1.0 ms | `INSERT INTO orders."Orders" …` | Saves the order |
+
+The queries take 7 of the 160 milliseconds. The rest is .NET compiling this code for the first time: the next order took 14 in all. No log line says that.
+
+A trace is made of **spans**. Each one is a piece of work with a start, an end and a parent. ASP.NET Core and the database driver already create them, so there is no measuring code in the features. What is left is to collect the spans and get them to AWS:
+
+```mermaid
+sequenceDiagram
+    participant gateway as API Gateway
+    participant lambda as Lambda
+    participant app as API function
+    participant collector as Lambda's collector
+    participant xray as X-Ray
+
+    gateway->>lambda: The request
+    lambda->>lambda: Trace this one? The first each second, and 5% of the others
+    lambda->>app: The request, with the ID of the trace
+    app->>app: Continue that trace
+    app->>collector: Each query, when it is done (UDP, same machine)
+    app->>collector: The whole request, with its Error ID and session
+    app->>lambda: The answer
+    lambda->>gateway: The answer
+    collector->>xray: Everything, in the background
+```
+
+**1. Lambda starts the trace.** Terraform switches that on. API Gateway's HTTP APIs cannot do it, so a trace begins one step later than the request:
+
+```hcl
+tracing_config {
+  mode = var.tracing ? "Active" : "PassThrough"
+}
+```
+
+**2. The app continues it.** Lambda gives the trace's ID in AWS's own format, and .NET reads the standard one. Without this translation, the app would not know that Lambda is tracing the request, and would add nothing:
+
+```csharp
+// From "Root=1-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=1"
+// to   "00-5759e988bd862e3fe1be46a994272793-53995c3f42cd8ad8-01"
+features.Headers.TraceParent = ToTraceParent(lambdaTrace);
+```
+
+**3. OpenTelemetry collects the spans.** It is the open standard for this. AWS stopped developing its own X-Ray library in favor of it, and only the last line below is about AWS:
+
+```csharp
+services.AddOpenTelemetry().WithTracing(tracing => tracing
+    .SetResourceBuilder(resource)
+    .SetSampler(new ParentBasedSampler(new AlwaysOffSampler()))
+    .AddAspNetCoreInstrumentation(…)
+    .AddSource("Npgsql", "System.Net.Http")
+    .AddProcessor(new SimpleActivityExportProcessor(
+        new XrayUdpExporter(resource.Build(), configuration["AWS_XRAY_DAEMON_ADDRESS"]))));
+```
+
+- **The sampler** follows Lambda's decision, and starts no trace of its own. Otherwise each time the app asks Lambda for its next request would become a trace, and AWS charges for every one.
+- **The processor** sends each span when it ends. The usual one waits and sends many together, but Lambda freezes the app after the answer, and the waiting spans would be late or lost.
+- **The exporter** sends to a small collector that Lambda runs next to the app. The customer hardly waits for that, and there is no extra process to deploy.
+
+**4. Each trace gets the IDs from the log**, so an Error ID or a session finds it:
+
+```csharp
+request.SetTag("request_id", context.TraceIdentifier);
+request.SetTag("session_id", CustomerSession.FindId(context.User));
+request.SetTag("aws.xray.annotations", SearchTerms);
+```
+
+An exception goes along as well. OpenTelemetry has an option for that, but it misses the ones that our handler has already answered, so the app adds them itself:
+
+```csharp
+if (context.Features.Get<IExceptionHandlerFeature>() is { Error: var error }) request.AddException(error);
+```
+
+**5. The function is allowed to send it.** That takes two permissions, in the function's own policy and in the boundary above it. They can add traces, and not read any:
+
+```json
+{
+  "Sid": "SendTraces",
+  "Effect": "Allow",
+  "Action": ["xray:PutTelemetryRecords", "xray:PutTraceSegments"],
+  "Resource": "*"
+}
+```
+
+### What is in a trace
+
+The SQL of each query, but never its values: `SET "StockQuantity" = @p0`, and not how many. An exception is there with its stack trace, and so are the IDs of the request and the session. There is no email address, no IP address, and not which browser it was. X-Ray keeps a trace for 30 days.
+
+### What it costs, and how to turn it off
+
+AWS charges $5 for a million traces, after the first 100,000 in a month. Set `tracing_enabled` to `false` in `infra/app/variables.tf` and merge it. Lambda and the app then both stop, and the permission goes away. Everything else on this page works without it.
+
+### A trap to know about
+
+AWS's exporter calls a private method of an OpenTelemetry package. Version 1.18 changed that method. After that update, everything still builds and runs, but no trace arrives and no error is shown. So the version stays at 1.17, and [a test](../tests/NextAurora.Tests/TracingTests.cs) takes the collector's place and fails if nothing arrives.
 
 ## Somebody hears about it
 
@@ -229,6 +337,7 @@ A refused order is a 409, so it wakes nobody up. An error that only happened in 
 
 | Test | What it makes sure of |
 | --- | --- |
+| [TracingTests.cs](../tests/NextAurora.Tests/TracingTests.cs) | A traced request arrives at the collector with its IDs and its exception, and one that Lambda does not trace sends nothing |
 | [LoggingTests.cs](../tests/NextAurora.Tests/LoggingTests.cs) | An exception is logged once, under the ID that the customer sees, and the answer gives nothing away |
 | [CustomerSessionTests.cs](../tests/NextAurora.Tests/CustomerSessionTests.cs) | An error belongs to the session it happened in. A visitor has none. The browser cannot make up events or fill the log |
 | [CognitoCustomer.test.tsx](../storefront/src/customer/CognitoCustomer.test.tsx) | Signing in and out is reported once. A reload or a renewed token is not a new sign-in |

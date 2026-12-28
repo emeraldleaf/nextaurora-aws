@@ -17,6 +17,15 @@
       "Resource": "arn:aws:secretsmanager:${region}:${account_id}:secret:rds!db-*"
     },
     {
+      "Sid": "SendTraces",
+      "Effect": "Allow",
+      "Action": [
+        "xray:PutTelemetryRecords",
+        "xray:PutTraceSegments"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "LetLambdaJoinTheNetwork",
       "Effect": "Allow",
       "Action": [
