@@ -43,7 +43,7 @@ internal static class Database
                 })
             .Build();
 
-    private static string ForRds(string? host) => new NpgsqlConnectionStringBuilder
+    private static string ForRds(string? host) => LimitWaiting(new NpgsqlConnectionStringBuilder
     {
         Host = host,
         Database = "nextaurora",
@@ -55,11 +55,20 @@ internal static class Database
 
         // A function handles one request at a time, and a small database accepts few connections.
         MaxPoolSize = 2,
+    }.ConnectionString);
 
-        // Lambda drops idle connections without telling the app. Give up on a dead one early enough
-        // to try again before the function's own ten-second limit.
+    /// <summary>
+    /// Lambda drops idle connections without telling the app. This gives up on a dead one after four and a half
+    /// seconds, early enough to try again before the function's own ten-second limit. The tests use it too.
+    /// </summary>
+    internal static string LimitWaiting(string connectionString) => new NpgsqlConnectionStringBuilder(connectionString)
+    {
         Timeout = 4,
         CommandTimeout = 4,
+
+        // In milliseconds. After those four seconds, the driver asks the database to stop the query, and waits
+        // for an answer. A dead connection gives none, and by default that costs two more seconds.
+        CancellationTimeout = 500,
     }.ConnectionString;
 
     // A function that freezes halfway through an order still holds its locks, and RDS would let it keep

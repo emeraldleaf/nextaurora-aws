@@ -39,6 +39,9 @@ public sealed class StoreFixture : IAsyncLifetime
             ConnectionString = new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
         }
 
+        // As on AWS, so that no test passes only because it may wait longer.
+        ConnectionString = Api.Database.LimitWaiting(ConnectionString);
+
         _factory = new ApiFactory(ConnectionString);
         await _factory.Services.MigrateModulesAsync();
         Client = _factory.CreateClient();

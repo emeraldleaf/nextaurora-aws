@@ -120,6 +120,7 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
         var answers = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => PlaceAsync(Guid.NewGuid(), (product, 1))));
 
         answers.Count(a => a.StatusCode == HttpStatusCode.OK).Should().Be(PlaceOrderRequest.MaxPerCustomer);
+        answers.Count(a => a.StatusCode == HttpStatusCode.Conflict).Should().Be(12 - PlaceOrderRequest.MaxPerCustomer);
         (await store.GetStockAsync(product.Id)).Should().Be(20 - PlaceOrderRequest.MaxPerCustomer);
     }
 
@@ -308,6 +309,26 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
         (await ListAsync(_customer)).Select(o => o.Id).Should().Equal(second.Id, first.Id);
     }
 
+    // It counts towards the limit for its product, so a customer who cannot see it cannot do anything about it.
+    [Fact]
+    public async Task An_open_order_stays_in_the_list_however_many_were_cancelled_after_it()
+    {
+        var wanted = await store.AddProductAsync("Wanted", stock: 5);
+        var other = await store.AddProductAsync("Changed my mind often", stock: 5);
+        var open = await ReadAsync(await PlaceAsync(Guid.NewGuid(), (wanted, 5)));
+        var cancelled = Enumerable.Range(0, GetOrdersHandler.MaxOrders).Select(_ => Guid.NewGuid()).ToList();
+        foreach (var id in cancelled)
+        {
+            await ReadAsync(await PlaceAsync(id, (other, 1)));
+            await ReadAsync(await CancelAsync(_customer, id));
+        }
+
+        var list = await ListAsync(_customer);
+
+        // Newest first, and the one without a place is the cancelled order that is the oldest.
+        list.Select(o => o.Id).Should().Equal([.. cancelled.Skip(1).Reverse(), open.Id]);
+    }
+
     [Fact]
     public async Task Cancelling_puts_the_stock_back_on_sale_and_keeps_the_order_in_the_list()
     {
@@ -392,7 +413,7 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
     }
 
     [Fact]
-    public async Task The_log_says_what_happened_to_an_order_but_not_whose_it_is()
+    public async Task The_log_says_what_happened_to_an_order()
     {
         var product = await store.AddProductAsync("Logged", stock: 2);
         var (id, refused) = (Guid.NewGuid(), Guid.NewGuid());
@@ -410,6 +431,7 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
         line.Level.Should().Be(LogLevel.Information);
         line.Exception.Should().BeNull();
         store.Log.Should().NotContain(l => l.Level >= LogLevel.Error && string.Equals(l.RequestId, line.RequestId, StringComparison.Ordinal));
+        // The customer's random ID belongs to the session around every line, where a search finds it. Not in the text.
         store.Log.Should().NotContain(l => l.Message.Contains(_customer, StringComparison.Ordinal));
     }
 

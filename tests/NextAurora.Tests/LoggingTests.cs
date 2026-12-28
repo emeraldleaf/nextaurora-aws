@@ -35,6 +35,7 @@ public class LoggingTests
 
         var error = factory.Logs.Lines.Where(l => l.Level >= LogLevel.Error).Should().ContainSingle().Subject;
         error.Exception.Should().NotBeNull();
+        error.Exception!.ToString().Should().MatchRegex(@"/src/NextAurora\.Catalog/\w+\.cs:line \d+", because: "the build keeps the symbols");
         error.RequestId.Should().Be(problem.RootElement.GetProperty("requestId").GetString());
     }
 

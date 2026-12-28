@@ -70,8 +70,7 @@ dotnet_naming_style.end_in_async.capitalization = pascal_case
 # Naming rules evaluate first-match-wins. Order matters: more specific rules first.
 # Constants and static-readonly fields use PascalCase (the .NET convention for compile-time
 # / module-level immutables), NOT the _camelCase prefix that's reserved for mutable instance
-# state. See OrdersPlaced, PaymentsProcessed, Carriers, TraceIdKey for examples.
-# See CLAUDE.md.
+# state. See Paging.DefaultSize and Tracing.SearchTerms for examples.
 
 dotnet_naming_rule.private_constants_should_be_pascal_case.severity = warning
 dotnet_naming_rule.private_constants_should_be_pascal_case.symbols = private_constants
@@ -110,7 +109,6 @@ dotnet_diagnostic.S3267.severity = suggestion  # Sonar: Loops should be simplifi
 dotnet_diagnostic.MA0048.severity = suggestion # File name must match type name
 dotnet_diagnostic.CA1002.severity = suggestion # Use Collection<T> instead of List<T>
 dotnet_diagnostic.MA0016.severity = suggestion # Prefer collection abstraction
-dotnet_diagnostic.CA1724.severity = none       # Type name conflicts with namespace (Aspire template)
 dotnet_diagnostic.S125.severity = suggestion   # Commented out code
 dotnet_diagnostic.CA1716.severity = suggestion # Parameter name conflicts with keyword
 dotnet_diagnostic.S1144.severity = suggestion  # Unused private setter (EF Core needs them)
@@ -120,7 +118,6 @@ dotnet_diagnostic.S6966.severity = suggestion  # Use RunAsync instead of Run
 dotnet_diagnostic.CA5394.severity = suggestion # Insecure random (not security-critical here)
 dotnet_diagnostic.CA1515.severity = suggestion # Types can be made internal in app projects
 dotnet_diagnostic.MA0051.severity = suggestion # Method is too long
-dotnet_diagnostic.S1075.severity = suggestion  # Hardcoded URI (Aspire service discovery URIs are expected)
 
 [*.{csproj,props,targets}]
 indent_size = 2

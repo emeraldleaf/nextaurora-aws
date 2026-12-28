@@ -32,7 +32,7 @@ internal sealed class OrdersDbContext(DbContextOptions<OrdersDbContext> options)
             // between fails. Cancelling locks the row and does not need it. Code that forgets to, does.
             entity.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
 
-            // A customer's newest orders, the one list the store shows.
+            // Finds one customer's orders, for the one list the store shows.
             entity.HasIndex(e => new { e.CustomerId, e.PlacedAt }).IsDescending(false, true);
 
             entity.OwnsMany(e => e.Lines, line =>

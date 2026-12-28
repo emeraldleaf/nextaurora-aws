@@ -1252,6 +1252,53 @@
    "found_by": "describe-db-parameters on default.postgres18; An_order_does_not_wait_forever_for_a_frozen_one fails without the limit (2026-12-27)"
   },
   {
+   "key": "npgsql_waits_again_after_a_timeout",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet",
+   "title": "After a command timeout, Npgsql waits up to two more seconds for the server to confirm the cancel",
+   "body": "why: when CommandTimeout runs out, Npgsql asks the server to cancel the query and waits for the answer, for Cancellation Timeout, which is 2000 ms by default. A dead connection never answers, so a limit of 4 seconds costs 6. In a function with 10 seconds, that is most of the time for the second try. Measured with a relay that stops passing bytes on: 6.05 s with the default, 4.55 s with 500, 4.05 s with -1. With -1 it does not wait at all, and a query that is only slow is then ended by closing its connection.",
+   "symptom": "a request that survives a dead connection takes two seconds longer than Timeout and CommandTimeout say",
+   "fix": "set CancellationTimeout = 500 (milliseconds) next to Timeout and CommandTimeout, and measure it with a connection that goes silent, not one that is closed",
+   "aliases": [
+    "Cancellation Timeout",
+    "CommandTimeout",
+    "half-open connection",
+    "silent connection"
+   ],
+   "triggers": [
+    "set Npgsql timeouts for Lambda",
+    "a retry after a dead connection is too slow",
+    "test a dead database connection"
+   ],
+   "found_by": "Npgsql 10 in this repo: DeadConnectionTests.A_connection_that_went_silent_leaves_enough_time_for_a_second_try takes 4.6 s, and fails at 6 s without the setting (2026-12-28)"
+  },
+  {
+   "key": "dotnet_symbols_with_the_same_bytes",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,terraform",
+   "title": "Keep the symbols in a Lambda package, but take the commit and the build folder out of them",
+   "body": "why: without .pdb files, a stack trace in CloudWatch has method names but no file or line. With the defaults, the .pdb holds the commit (Source Link) and the .dll and the .pdb hold the folder of the build. Then every commit gives other bytes, and Terraform sees a code change in every plan. Leaving the symbols out hides that problem and loses the line numbers.",
+   "symptom": "a stack trace without 'in file:line N', or a terraform plan that updates the function's code for a commit that only changed a document",
+   "fix": "in Directory.Build.props: EnableSourceLink false, IncludeSourceRevisionInInformationalVersion false, PathMap $(MSBuildThisFileDirectory)=/, and no DebugType none. Prove it by publishing two commits from two folders and comparing the checksums",
+   "aliases": [
+    "DebugType none",
+    "PathMap",
+    "deterministic build",
+    "source_code_hash changes every time",
+    "no line numbers in stack trace"
+   ],
+   "triggers": [
+    "package a .NET Lambda function",
+    "terraform plan shows a code change for every commit",
+    "stack traces have no line numbers"
+   ],
+   "found_by": "0 of 7 stack traces in this project's logs had a line. After the change, 40 of 40 published files were the same for two commits in two folders, and the package logged /src/NextAurora.Catalog/CatalogModule.cs:line 35 on Linux (2026-12-28)"
+  },
+  {
    "key": "oidc_client_renewal_gives_up",
    "type": "Rule",
    "scope": "org",

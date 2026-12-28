@@ -1,7 +1,6 @@
 # BannedSymbols.txt — fed to Microsoft.CodeAnalysis.BannedApiAnalyzers (rule RS0030).
 # Each line is: <symbol-id> ; <message>
-# The build fails with RS0030 if banned APIs are used. Documented in
-# docs/performance-and-data-correctness.md "Pre-merge concurrency audit".
+# The build fails with RS0030 if banned APIs are used. The reason is above each group.
 
 # --- Blocking calls in async / threadpool world ---
 # Task.WaitAll / WaitAny block the calling thread, deadlock under sync context, and

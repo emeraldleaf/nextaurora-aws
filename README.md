@@ -143,7 +143,7 @@ sequenceDiagram
 - **The browser makes up the order's ID.** A double click or a retry sends the same ID, and gets the first order back. The browser keeps the ID until there is an answer, so this also holds after a reload.
 - **The function looks for an earlier copy only after it has the lock.** If two copies arrive together and both look first, both find nothing. Behind the lock, the second one waits and then finds the first one's order.
 - **Orders and stock change together.** Orders asks Catalog to reserve or return stock through one public interface, `ICatalogStock`, inside its own database transaction. Catalog locks the product rows, so two customers cannot both get the last item. Prices and names come from the database, never from the request.
-- **Cancelling is safe to repeat too.** `POST /api/v1/orders/{id}/cancel` locks the order, marks it as cancelled and returns the stock, in one transaction. A second request waits for that lock, sees that the order is cancelled, and changes nothing. The order stays in the customer's list. If a late copy of the first request arrives after that, it gets a 409 and does not bring the order back.
+- **Cancelling is safe to repeat too.** `POST /api/v1/orders/{id}/cancel` locks the order, marks it as cancelled and returns the stock, in one transaction. A second request waits for that lock, sees that the order is cancelled, and changes nothing. The order stays in the customer's list, marked as cancelled. The list holds 50, and leaves out the oldest cancelled ones first. If a late copy of the first request arrives after that, it gets a 409 and does not bring the order back.
 - **A frozen function cannot keep a product locked.** The locks are in PostgreSQL, so they work across every copy of the function. If a copy stops halfway through an order, PostgreSQL ends its transaction after five seconds and frees the locks. Without that limit, RDS would wait 24 hours.
 - **There is no message queue and no outbox,** because an order sends no messages: everything it changes is in one database. The first email or payment would be the reason to add an outbox.
 
@@ -286,13 +286,13 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 
 | Kind | What it proves | Tests |
 | --- | --- | --- |
-| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything, a refusal that must not look like a failure | 45 |
-| Unit | The product's own rules, with no database | 7 |
+| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a connection that dies or goes silent halfway, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything, a refusal that must not look like a failure | 51 |
+| Unit | The product's own rules, and how much one page may hold, with no database | 11 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web, and only the exceptions are shared | 6 |
 | Health | The API starts and answers without a database | 1 |
-| Logging | An exception is logged once, under the ID the customer sees, and the customer learns nothing else. The migrate function logs its migrations, and not every query | 4 |
+| Logging | An exception is logged once, with its file and line, under the ID the customer sees, and the customer learns nothing else. The migrate function logs its migrations, and not every query | 4 |
 | Sessions | An error is in the session it happened in, a visitor has no session, a reload stays in it, and nobody can write into somebody else's | 21 |
-| Tracing | A traced request arrives at the collector, with its IDs and its exception, and others send nothing | 9 |
+| Tracing | A traced request arrives at the collector, with its IDs and its exception, others send nothing, and nobody can choose the trace | 11 |
 | Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 61 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 21 |
 

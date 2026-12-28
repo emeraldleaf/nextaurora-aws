@@ -9,7 +9,10 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <!-- Same source must give the same bytes, or every commit shows up in terraform plan as a code change. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <!-- The symbols give the log the file and the line of an error. By default they also hold the commit and the
+         folder of the build, which would change the bytes again. -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <PathMap>$(MSBuildThisFileDirectory)=/</PathMap>
   </PropertyGroup>
 
   <ItemGroup>

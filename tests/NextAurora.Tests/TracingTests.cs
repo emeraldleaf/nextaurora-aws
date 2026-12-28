@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Http.Features;
 using NextAurora.Api;
 using Xunit;
 
@@ -62,6 +63,19 @@ public class TracingTests
     [InlineData(null, null)]
     public void Lambdas_trace_is_written_the_standard_way(string? lambdaTrace, string? expected) =>
         Tracing.ToTraceParent(lambdaTrace).Should().Be(expected);
+
+    // Anyone can send this header. Followed, it would put a stranger's requests into a trace of ours.
+    [Theory]
+    [InlineData("Root=1-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=1", "00-5759e988bd862e3fe1be46a994272793-53995c3f42cd8ad8-01")]
+    [InlineData(null, "")]
+    public void A_callers_own_trace_is_replaced_by_Lambdas(string? lambdaTrace, string expected)
+    {
+        var request = new HttpRequestFeature { Headers = { TraceParent = "00-11111111111111111111111111111111-2222222222222222-01" } };
+
+        Tracing.ContinueLambdasTrace(request, lambdaTrace);
+
+        request.Headers.TraceParent.ToString().Should().Be(expected);
+    }
 
     // A line about the format, the letters T1S for "sampled", and the trace in OpenTelemetry's own format. Every
     // byte becomes one character, so that both its texts and its IDs can be searched.

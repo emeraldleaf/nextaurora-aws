@@ -7,7 +7,8 @@ using Microsoft.Extensions.Logging;
 
 namespace NextAurora.Tests;
 
-internal sealed class ApiFactory(string? connectionString, string environment = "Testing", string? traceCollector = null) : WebApplicationFactory<Program>
+internal sealed class ApiFactory(string? connectionString, string environment = "Testing", string? traceCollector = null, Action<IServiceCollection>? change = null)
+    : WebApplicationFactory<Program>
 {
     /// <summary>The header that says which customer a test request comes from. Only the tests know it.</summary>
     public const string CustomerHeader = "X-Test-Customer";
@@ -23,7 +24,11 @@ internal sealed class ApiFactory(string? connectionString, string environment = 
         .UseSetting("ConnectionStrings:nextaurora", connectionString)
         .UseSetting("Tracing:Enabled", traceCollector is null ? "false" : "true")
         .UseSetting("AWS_XRAY_DAEMON_ADDRESS", traceCollector)
-        .ConfigureServices(services => services.AddSingleton<IStartupFilter, SignIn>().AddSingleton<ILoggerProvider>(Logs));
+        .ConfigureServices(services =>
+        {
+            services.AddSingleton<IStartupFilter, SignIn>().AddSingleton<ILoggerProvider>(Logs);
+            change?.Invoke(services);
+        });
 
     /// <summary>Stands in for API Gateway, which checks the token on AWS and passes on what it says.</summary>
     private sealed class SignIn : IStartupFilter
