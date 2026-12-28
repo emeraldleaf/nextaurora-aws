@@ -28,8 +28,9 @@ internal static class Database
     }
 
     /// <summary>
-    /// Asks for the password each time a connection is opened, never keeping a copy. RDS changes it
-    /// every seven days, and the pool means a warm function rarely opens a second connection.
+    /// Asks for the password each time a connection is opened, never keeping a copy, because it can change while
+    /// the function is running. RDS gives the owner of the tables a new one every seven days, and the API's user
+    /// gets one when somebody asks Terraform for it. A warm function rarely opens a second connection.
     /// </summary>
     internal static NpgsqlDataSource FromSecret(string connectionString, string secretArn, IAmazonSecretsManager secrets) =>
         new NpgsqlDataSourceBuilder(LimitStalls(connectionString))

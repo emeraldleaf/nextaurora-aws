@@ -21,11 +21,22 @@
 locals {
   publish_dir = "${path.root}/../../artifacts/api"
 
-  # What a function needs to use the database. Both functions run the same code, so they get the same.
+  # What a function needs to use the database. The two sign in as different users: the API may only do what a
+  # request needs, and the migrations own the tables.
   database_access = {
-    environment = var.database_enabled ? {
+    api = var.database_enabled ? {
+      Database__Host      = module.database[0].host
+      Database__User      = "nextaurora_api"
+      Database__SecretArn = module.database[0].api_secret_arn
+    } : {}
+
+    migrate = var.database_enabled ? {
       Database__Host      = module.database[0].host
       Database__SecretArn = module.database[0].secret_arn
+      # The migrate function gives the API's user this password. The secret goes in by name: the AWS provider
+      # overlooks a setting that is new and whose value it does not know yet, as an ARN is before the secret
+      # exists (hashicorp/terraform-provider-aws#34913).
+      Database__ApiSecret = module.database[0].api_secret_name
     } : {}
 
     vpc = var.database_enabled ? {
@@ -63,7 +74,6 @@ module "api_function" {
   publish_dir     = local.publish_dir
   policy_template = "${path.root}/policies/fn-api.json.tftpl"
   policy_values = {
-    db_secret_arn  = one(module.database[*].secret_arn)
     api_secret_arn = one(module.database[*].api_secret_arn)
     tracing        = var.tracing_enabled
   }
@@ -72,7 +82,7 @@ module "api_function" {
 
   # Tracing has two halves. Lambda starts a trace, and the app adds its own part when this is set.
   tracing     = var.tracing_enabled
-  environment = merge(local.database_access.environment, var.tracing_enabled ? { Tracing__Enabled = "true" } : {})
+  environment = merge(local.database_access.api, var.tracing_enabled ? { Tracing__Enabled = "true" } : {})
   vpc         = local.database_access.vpc
 
   # A new copy spends its first product request compiling and setting up, which needs processor time.
@@ -100,10 +110,7 @@ module "migrate_function" {
 
   permissions_boundary_arn = local.function_boundary_arn
 
-  # It signs in as the owner of the tables, and then sets the password of the API's own user. That secret goes
-  # in by name: the AWS provider overlooks a setting that is new and whose value it does not know yet, as an
-  # ARN is before the secret exists (hashicorp/terraform-provider-aws#34913).
-  environment     = merge(local.database_access.environment, { Database__ApiSecret = module.database[0].api_secret_name })
+  environment     = local.database_access.migrate
   vpc             = local.database_access.vpc
   timeout_seconds = 120
 }

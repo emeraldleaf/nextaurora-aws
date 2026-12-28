@@ -52,7 +52,7 @@ run "database_on" {
   }
 
   assert {
-    condition     = local.database_access.environment.Database__Host == "mock.us-east-1.rds.amazonaws.com" && length(local.database_access.vpc.subnet_ids) == 2
+    condition     = local.database_access.api.Database__Host == "mock.us-east-1.rds.amazonaws.com" && length(local.database_access.vpc.subnet_ids) == 2
     error_message = "The functions cannot find or reach the database."
   }
 
@@ -60,6 +60,17 @@ run "database_on" {
   assert {
     condition     = module.migrate_function[0].settings.environment["Database__ApiSecret"] == "nextaurora-api-database" && strcontains(module.migrate_function[0].settings.policy, module.database[0].api_secret_arn)
     error_message = "The migrations cannot read the password for the API's own user."
+  }
+
+  # The API must not be able to sign in as the owner of the tables, whatever goes wrong in it.
+  assert {
+    condition = (
+      module.api_function.settings.environment["Database__User"] == "nextaurora_api" &&
+      module.api_function.settings.environment["Database__SecretArn"] == module.database[0].api_secret_arn &&
+      strcontains(module.api_function.settings.policy, module.database[0].api_secret_arn) &&
+      !strcontains(module.api_function.settings.policy, "\"${module.database[0].secret_arn}\"")
+    )
+    error_message = "The API signs in as the owner of the tables, or may read that password."
   }
 
   assert {
@@ -89,7 +100,7 @@ run "database_on" {
 
 run "database_off_again" {
   assert {
-    condition     = length(module.database) == 0 && local.database_access.vpc == null && length(local.database_access.environment) == 0
+    condition     = length(module.database) == 0 && local.database_access.vpc == null && length(local.database_access.api) == 0
     error_message = "The API still points at a deleted database."
   }
 }

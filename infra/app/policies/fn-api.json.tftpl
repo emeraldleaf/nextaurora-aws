@@ -10,15 +10,12 @@
       ],
       "Resource": "${log_group_arn}:*"
     },
-%{ if db_secret_arn != null ~}
+%{ if api_secret_arn != null ~}
     {
-      "Sid": "ReadDatabasePasswords",
+      "Sid": "ReadDatabasePassword",
       "Effect": "Allow",
       "Action": "secretsmanager:GetSecretValue",
-      "Resource": [
-        "${db_secret_arn}",
-        "${api_secret_arn}"
-      ]
+      "Resource": "${api_secret_arn}"
     },
 %{ endif ~}
 %{ if tobool(tracing) ~}

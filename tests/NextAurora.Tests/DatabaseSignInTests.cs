@@ -10,7 +10,7 @@ using Xunit;
 namespace NextAurora.Tests;
 
 /// <summary>
-/// RDS changes the password every seven days while warm functions keep running.
+/// A password can change while warm functions keep running. RDS does that to the owner's every seven days.
 /// These need a server that checks passwords, which the default container does.
 /// </summary>
 public sealed class DatabaseSignInTests(StoreFixture store) : IClassFixture<StoreFixture>

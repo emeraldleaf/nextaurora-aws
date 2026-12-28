@@ -52,8 +52,8 @@ resource "aws_db_instance" "this" {
   skip_final_snapshot = true
 }
 
-# A password for the API's own database user, who may read the store and write orders, but not change a table.
-# The migrations create that user, and MigrateFunction gives it this password.
+# The API signs in as a user of its own, who may read the store and write orders, but not change a table. The
+# migrations create that user, and MigrateFunction gives it this password.
 #
 # "ephemeral" means that Terraform asks AWS for a password while it runs and never writes it down: it is not
 # in the state file and not in a saved plan. It gets a new one in every run and throws it away, except when
@@ -75,7 +75,8 @@ resource "aws_secretsmanager_secret" "api" {
 
 # "_wo" is short for write-only: the value goes to AWS and is not kept. So Terraform cannot see whether it
 # changed, and writes it only when this version goes up. That is also how to replace the password. The
-# database gets the new one from MigrateFunction, at the end of the same deployment.
+# database gets the new one from MigrateFunction, at the end of the same deployment. Until then, for a few
+# seconds, the API cannot open new connections.
 resource "aws_secretsmanager_secret_version" "api" {
   secret_id = aws_secretsmanager_secret.api.id
   secret_string_wo = jsonencode({

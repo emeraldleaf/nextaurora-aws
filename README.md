@@ -374,7 +374,8 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Bad code reaches AWS | A GitHub rule lets `main` accept only commits that passed the tests, the security scan and `terraform plan`. A pull request can only read AWS. Dependabot's get no plan until a person adds to them, because GitHub gives them no secrets |
 | A deployment gives itself more access | It cannot change its own roles, and every function role must carry a [permissions boundary](#iam-policies) |
 | Someone reaches the database | It has no public address, and its firewall only lets the functions in. Storage and connections are encrypted |
-| A database password leaks | AWS makes up both, and neither is in the code, the settings or Terraform's state. The one that owns the tables changes every seven days. The one for the API's own user, who can read the store and place orders but not change a table, changes when somebody raises its version in `infra/app/modules/database` |
+| A bug in the API lets somebody at the database | The API signs in as a user who can read the store, place orders and change four columns. It cannot delete an order, change a price or touch a table, and it cannot read the password of the user who can. The migrations use that one, in a function that nobody can call from outside |
+| A database password leaks | AWS makes up both, and neither is in the code, the settings or Terraform's state. The one that owns the tables changes every seven days. The API's own changes when somebody raises its version in `infra/app/modules/database` |
 | Someone changes the store's pages | Only `ci-apply` and the owner can write to their bucket, and only CloudFront can read it |
 | A script that does not belong runs in a page | The browser is told to run scripts from this site only, and never to show the store inside another one |
 | Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
@@ -417,7 +418,7 @@ A new kind of resource needs its read permissions in `ci-plan` and its write per
 | `infra/bootstrap/policies/ci-plan.json.tftpl` | `account_id`, `region`, `state_bucket` (ARN), `state_key` |
 | `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above, and `fn_boundary` (ARN) |
 | `infra/bootstrap/policies/fn-boundary.json.tftpl` | `account_id`, `region` |
-| `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` and `api_secret_arn` (both null while the database is off), `tracing` |
+| `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `api_secret_arn` (null while the database is off), `tracing` |
 | `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`, `api_secret_arn`. Not deployed until the database is on, but the tests read it |
 
 Use them as `${state_bucket}` inside the JSON.
