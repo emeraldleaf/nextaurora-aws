@@ -93,7 +93,7 @@ Often faster than clicking. Open a test, such as `One_customer_cannot_take_every
 | --- | --- | --- |
 | `Cannot connect to the Docker daemon` | Docker Desktop is not running | Start it, wait until it is ready, and press `F5` again |
 | Only the API starts, and no browser opens | **API** was chosen, not **Store and API** | Choose **Store and API** in the list |
-| `Port 5173 is already in use`, or `address already in use` for 5080 | An earlier start is still running, or another program uses the port | `lsof -nP -iTCP:5173 -sTCP:LISTEN` names the program. Stop it |
+| `Port 5173 is already in use`, or `address already in use` for 5080 | An earlier start is still running, or another program uses the port | `lsof -nP -iTCP:5173 -sTCP:LISTEN` names the program, with the port from the message. Stop it |
 | Chrome opens without your bookmarks | Nothing is wrong. VS Code uses a separate profile for debugging | |
 | Chrome opens with a white page | An old copy of Chrome is installed or still running | Quit every copy of Chrome, keep only the newest, and press `F5` again |
 | The store says that it couldn't load the products | The API stopped or has not started | Look for a red line in the API's Debug Console |
