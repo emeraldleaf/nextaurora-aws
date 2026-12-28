@@ -45,7 +45,7 @@ internal static class Tracing
     {
         // The same IDs as in the log, so X-Ray can find the traces of a session, or the one behind an Error ID.
         request.SetTag("request_id", context.TraceIdentifier);
-        request.SetTag("session_id", CustomerSession.FindId(context.User));
+        request.SetTag("session_id", CustomerSession.FindId(context));
         request.SetTag("aws.xray.annotations", SearchTerms);
 
         // Which browser it was says something about a person, and nothing about where the time went.

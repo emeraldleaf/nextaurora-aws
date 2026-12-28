@@ -5,6 +5,7 @@ import { navigate } from 'wouter/use-browser-location'
 
 import { ApiError } from '@/api/client'
 import { reportEvent } from '@/api/sessionEvents'
+import { sessionStart } from '@/api/signedIn'
 
 import { CustomerContext, type Customer } from './customer'
 import { oidcSettings, storeUrl, type SignInConfig } from './settings'
@@ -13,6 +14,8 @@ import { oidcSettings, storeUrl, type SignInConfig } from './settings'
 interface Trip {
   page: string
   isReload: boolean
+  /** Only for a reload: the session it belongs to. */
+  sessionStart?: string
 }
 
 // Cognito always returns to the front page, with a code in the address. Go back to where the customer
@@ -28,25 +31,26 @@ function arrive(user?: User) {
   returnToPage(user)
   if (!user) return
   const trip = user.state as Partial<Trip> | undefined
+  // Before anything is sent, so that the first request is part of the session too.
+  sessionStart.keep(trip?.sessionStart ?? String(user.profile.auth_time))
   void reportEvent(() => Promise.resolve(user.access_token), { kind: trip?.isReload ? 'cameBack' : 'signedIn' })
 }
 
-// Set while this tab has a customer. It is not a token, and only means that asking Cognito is worth it.
-const wasSignedIn = 'was-signed-in'
-
 /**
- * A reload loses the tokens, but Cognito remembers a customer for an hour after they signed in. This asks for
- * new ones without showing a page. Cognito answers "login_required" when it has forgotten the customer.
+ * A reload loses the tokens, but Cognito remembers a customer for an hour after they signed in. In a tab that
+ * had a customer, this asks for new ones without showing a page. Cognito answers "login_required" when it has
+ * forgotten them.
  */
 function useSignInAfterReload(manager: UserManager) {
-  const [isAsking, setIsAsking] = useState(() => window.sessionStorage.getItem(wasSignedIn) !== null && !hasAuthParams())
+  const [isAsking, setIsAsking] = useState(() => sessionStart.read() !== null && !hasAuthParams())
 
   useEffect(() => {
-    // Without the mark, which goes first, a page that fails cannot send the browser back and forth for ever.
-    if (!isAsking || window.sessionStorage.getItem(wasSignedIn) === null) return
-    window.sessionStorage.removeItem(wasSignedIn)
+    const started = sessionStart.read()
+    if (!isAsking || started === null) return
+    // Forgotten first, so a page that fails cannot send the browser back and forth for ever. The trip has it.
+    sessionStart.forget()
     // "replace" keeps this trip out of the browser's history, so the back button still works.
-    const trip: Trip = { page: window.location.pathname, isReload: true }
+    const trip: Trip = { page: window.location.pathname, isReload: true, sessionStart: started }
     manager.signinRedirect({ prompt: 'none', state: trip, redirectMethod: 'replace' }).catch(() => {
       setIsAsking(false)
     })
@@ -75,13 +79,8 @@ async function validToken(user: User, manager: UserManager) {
 function Provider({ config, manager, children }: Readonly<{ config: SignInConfig; manager: UserManager; children: ReactNode }>) {
   const auth = useAuth()
   const isAsking = useSignInAfterReload(manager)
-  const isSignedIn = Boolean(auth.user)
   const refusal = auth.error?.innerError
   const forgotten = refusal instanceof ErrorResponse && refusal.error === 'login_required' ? refusal : undefined
-
-  useEffect(() => {
-    if (isSignedIn) window.sessionStorage.setItem(wasSignedIn, 'yes')
-  }, [isSignedIn])
 
   useEffect(() => {
     if (forgotten) returnToPage(forgotten)
@@ -101,8 +100,8 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
         getToken: () => validToken(user, manager),
         forget,
         signOut: () => {
-          window.sessionStorage.removeItem(wasSignedIn)
           void reportEvent(() => validToken(user, manager), { kind: 'signedOut' })
+          sessionStart.forget()
           // Cognito's own address for this. It has to forget the customer too, or "Sign in" would let
           // the next person at this computer straight back in.
           const query = new URLSearchParams({ client_id: config.clientId, logout_uri: storeUrl() })

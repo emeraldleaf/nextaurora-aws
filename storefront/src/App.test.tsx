@@ -73,7 +73,7 @@ it('keeps the rest of the store when a page cannot be drawn, and lets the custom
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on this page.')
   await waitFor(() => {
-    expect(events).toEqual([{ kind: 'sawError', detail: expect.stringMatching(/^page \/ failed with \w+: /) as string, token: 'Bearer the-token' }])
+    expect(events).toEqual([{ kind: 'sawError', detail: expect.stringMatching(/^page \/ failed with \w+: /) as string, token: 'Bearer the-token', session: null }])
   })
 
   await userEvent.click(screen.getByRole('link', { name: 'Your data' }))

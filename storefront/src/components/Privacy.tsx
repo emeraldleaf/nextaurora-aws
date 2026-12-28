@@ -70,8 +70,8 @@ export function Privacy() {
 
       <h2 className="mt-8 text-lg font-semibold">What is kept in your browser</h2>
       <p className="mt-2">
-        Amazon&apos;s sign-in pages set the cookies they need to sign you in. The store remembers that you were signed in, and which
-        order is still waiting for an answer, until you close the tab.
+        Amazon&apos;s sign-in pages set the cookies they need to sign you in. The store remembers when you signed in, to keep
+        you signed in and your session together, and which order is still waiting for an answer. It forgets both when you close the tab.
       </p>
 
       <h2 className="mt-8 text-lg font-semibold">See, correct or delete it</h2>

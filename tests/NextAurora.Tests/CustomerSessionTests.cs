@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using NextAurora.Api;
 using Xunit;
@@ -66,7 +67,8 @@ public class CustomerSessionTests
         const string grace = "77bb0000-0000-0000-0000-000000000002";
         await using var factory = new ApiFactory(connectionString: null);
 
-        await SendAsync(factory, HttpMethod.Post, "/api/v1/session-events", grace, new { kind = "signedOut", customerId = Ada, sessionId = AdasSession, sub = Ada });
+        await SendAsync(factory, HttpMethod.Post, "/api/v1/session-events", grace,
+            new { kind = "signedOut", customerId = Ada, sessionId = AdasSession, sub = Ada }, sessionStarted: ApiFactory.SignedInAt);
 
         var line = factory.Logs.Lines.Single(l => string.Equals(l.Message, "Customer signed out", StringComparison.Ordinal));
         line.SessionId.Should().Be("20261227T153012Z-77bb0000");
@@ -96,14 +98,46 @@ public class CustomerSessionTests
     {
         var claims = new[] { ("sub", customerId), ("auth_time", signedInAt) }.Where(c => c.Item2 is not null).Select(c => new Claim(c.Item1, c.Item2!));
 
-        CustomerSession.FindId(new(new ClaimsIdentity(claims, "Test"))).Should().Be(expected);
+        CustomerSession.FindId(new DefaultHttpContext { User = new(new ClaimsIdentity(claims, "Test")) }).Should().Be(expected);
     }
 
-    private static async Task<HttpStatusCode> SendAsync(ApiFactory factory, HttpMethod method, string path, string? customer, object? body = null)
+    [Fact]
+    public async Task A_reload_stays_in_the_session()
+    {
+        await using var factory = new ApiFactory(NoDatabase);
+
+        // Cognito wrote a new time into the token, 72 seconds after the first sign-in.
+        await SendAsync(factory, HttpMethod.Post, "/api/v1/session-events", Ada, new { kind = "cameBack" }, sessionStarted: "1798385340");
+        await SendAsync(factory, HttpMethod.Get, "/api/v1/orders", Ada, sessionStarted: "1798385340");
+
+        factory.Logs.Lines.Select(l => l.SessionId).Where(id => id is not null).Distinct(StringComparer.Ordinal)
+            .Should().Equal("20261227T152900Z-3f2a91c0");
+    }
+
+    [Theory]
+    [InlineData("1798385413")] // After the sign-in that the token is from
+    [InlineData("1798299011")] // More than a day before it
+    [InlineData("yes")]
+    [InlineData("-1")]
+    [InlineData("1798385340, 1798385341")]
+    [InlineData("9223372036854775807")]
+    public void An_impossible_start_is_ignored(string sessionStarted)
+    {
+        var context = new DefaultHttpContext
+        {
+            User = new(new ClaimsIdentity([new("sub", Ada), new("auth_time", ApiFactory.SignedInAt)], "Test")),
+            Request = { Headers = { ["Session-Started"] = sessionStarted } },
+        };
+
+        CustomerSession.FindId(context).Should().Be(AdasSession);
+    }
+
+    private static async Task<HttpStatusCode> SendAsync(ApiFactory factory, HttpMethod method, string path, string? customer, object? body = null, string? sessionStarted = null)
     {
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = body is null ? null : JsonContent.Create(body) };
         if (customer is not null) request.Headers.Add(ApiFactory.CustomerHeader, customer);
+        if (sessionStarted is not null) request.Headers.Add("Session-Started", sessionStarted);
         using var response = await client.SendAsync(request);
         return response.StatusCode;
     }

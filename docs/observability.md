@@ -145,13 +145,30 @@ This is the part for the phone call. What a signed-in customer does with their a
 
 ### Where the session ID comes from
 
-From the token that API Gateway has already checked. It says who the customer is (`sub`) and when they signed in (`auth_time`). The ID is that time and the first eight characters of the customer's ID. Sorting by it puts the newest session on top:
+It is the time of the sign-in and the first eight characters of the customer's ID. Sorting by it puts the newest session on top:
 
 ```csharp
-$"{DateTimeOffset.FromUnixTimeSeconds(seconds):yyyyMMdd'T'HHmmss'Z'}-{customerId.AsSpan(0, 8)}"
+$"{start:yyyyMMdd'T'HHmmss'Z'}-{customerId.AsSpan(0, 8)}"
 ```
 
-The usual way is a random ID that the browser keeps and sends along. The token is better here for two reasons. A browser can send any ID it likes, but it cannot change a token. And the browser has nothing extra to keep, so the store still needs no cookie banner.
+**Who it is comes from the token**, which API Gateway has already checked (`sub`). The usual way is a random ID from the browser, but a browser can send any ID it likes. It cannot change a token, so nobody can write into somebody else's session.
+
+**When it started is in the token too** (`auth_time`), but that alone is not enough. A renewed token keeps the time. A reload loses the tokens, and Cognito writes a new time into the next ones. The first version of this used only the token, and on the live store every reload became a session of its own. People reload when something fails, so that split the story just where it matters.
+
+So the tab keeps the first time, and sends it along with the token:
+
+```ts
+return started === null ? authorization : { ...authorization, 'Session-Started': started }
+```
+
+The API uses it only when it is possible: not after the time in the token, and at most a day before it. A made-up time can only mix up that customer's own log.
+
+```csharp
+var start = ReadTime(context.Request.Headers[StartHeader].ToString()) is { } first
+    && first <= signedIn && first >= signedIn.AddDays(-1) ? first : signedIn;
+```
+
+The tab already kept a mark that somebody was signed in, to sign them in again after a reload. The time takes its place, so the browser stores nothing more than before. It is gone when the customer signs out or closes the tab.
 
 A few lines around every request put it on everything that is logged inside, also in the modules, which know nothing about sessions:
 
@@ -172,7 +189,7 @@ Signing in and out happens on Cognito's pages, so the API never sees it. An erro
 ```ts
 await fetch('/api/v1/session-events', {
   method: 'POST',
-  headers: { Authorization: `Bearer ${await getToken()}`, 'Content-Type': 'application/json' },
+  headers: { ...(await signedInHeaders(getToken)), 'Content-Type': 'application/json' },
   body: JSON.stringify(event),
   // The browser still sends it when the page is on its way out, as it is after "Sign out".
   keepalive: true,
@@ -206,6 +223,7 @@ filter ispresent(Scopes.1.SessionId)
 ### What it does not show
 
 - **Visitors who are not signed in.** They have no session. API Gateway's log has their requests, with nothing that says who they are.
+- **Two tabs as one session.** A new tab needs a sign-in of its own, so it is a session of its own, with the same customer ID. Only a duplicated tab takes the first one's session along.
 - **Which products a customer looked at.** The catalog is public, so those requests carry no token.
 - **The end of every session.** Somebody who closes the tab has not signed out, so the story just stops.
 - **Every error.** The store reports what failed on our side: an answer with an Error ID, or a page that could not be drawn. Without a network, the report cannot get out either.
@@ -287,7 +305,7 @@ services.AddOpenTelemetry().WithTracing(tracing => tracing
 
 ```csharp
 request.SetTag("request_id", context.TraceIdentifier);
-request.SetTag("session_id", CustomerSession.FindId(context.User));
+request.SetTag("session_id", CustomerSession.FindId(context));
 request.SetTag("aws.xray.annotations", SearchTerms);
 ```
 
@@ -339,6 +357,6 @@ A refused order is a 409, so it wakes nobody up. An error that only happened in 
 | --- | --- |
 | [TracingTests.cs](../tests/NextAurora.Tests/TracingTests.cs) | A traced request arrives at the collector with its IDs and its exception, and one that Lambda does not trace sends nothing |
 | [LoggingTests.cs](../tests/NextAurora.Tests/LoggingTests.cs) | An exception is logged once, under the ID that the customer sees, and the answer gives nothing away |
-| [CustomerSessionTests.cs](../tests/NextAurora.Tests/CustomerSessionTests.cs) | An error belongs to the session it happened in. A visitor has none. The browser cannot make up events or fill the log |
-| [CognitoCustomer.test.tsx](../storefront/src/customer/CognitoCustomer.test.tsx) | Signing in and out is reported once. A reload or a renewed token is not a new sign-in |
+| [CustomerSessionTests.cs](../tests/NextAurora.Tests/CustomerSessionTests.cs) | An error belongs to the session it happened in. A visitor has none. A reload stays in the session. The browser cannot make up events, write into somebody else's session or fill the log |
+| [CognitoCustomer.test.tsx](../storefront/src/customer/CognitoCustomer.test.tsx) | Signing in and out is reported once. A reload or a renewed token is not a new sign-in, and stays in the same session |
 | [Ordering.test.tsx](../storefront/src/components/Ordering.test.tsx) | An error is reported once, and a failing report does not get in the customer's way |

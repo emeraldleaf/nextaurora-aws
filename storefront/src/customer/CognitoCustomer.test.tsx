@@ -16,14 +16,18 @@ const config = { clientId: 'store', issuer: 'https://issuer.example.com/pool', l
 
 const base64Url = (value: object) => btoa(JSON.stringify(value)).replace(/=+$/, '').replaceAll('+', '-').replaceAll('/', '_')
 
-function idToken() {
+/** When the customer signed in, and when they loaded the page again. Cognito's own times. */
+const signedInAt = 1798385340
+const reloadedAt = 1798385412
+
+function idToken(authTime = signedInAt) {
   const now = Math.floor(Date.now() / 1000)
-  const claims = { iss: config.issuer, aud: config.clientId, sub: '11aa', email: 'ada@example.com', iat: now, exp: now + 900 }
+  const claims = { iss: config.issuer, aud: config.clientId, sub: '11aa', email: 'ada@example.com', iat: now, exp: now + 900, auth_time: authTime }
   return `${base64Url({ alg: 'RS256' })}.${base64Url(claims)}.signature`
 }
 
 /** Puts the browser where it is just after Cognito's page: back at the store, with a code. */
-const returnFromCognito = (page: string, isReload = false) => returnWith({ page, isReload })
+const returnFromCognito = (page: string) => returnWith({ page, isReload: false })
 
 async function returnWith(state: unknown) {
   // The library marks a sign-in that leaves the page as "si:r", and accepts no other here.
@@ -72,6 +76,7 @@ it('asks Cognito for a code, with proof that only this page can use it', async (
 it('finishes the sign-in, returns to the page, and sends the token to the API', async () => {
   let sent = new URLSearchParams()
   let authorization: string | null = null
+  let session: string | null = null
   server.use(
     http.post('https://login.example.com/oauth2/token', async ({ request }) => {
       sent = new URLSearchParams(await request.text())
@@ -79,6 +84,7 @@ it('finishes the sign-in, returns to the page, and sends the token to the API', 
     }),
     http.get('/api/v1/orders', ({ request }) => {
       authorization = request.headers.get('Authorization')
+      session = request.headers.get('Session-Started')
       return HttpResponse.json([])
     }),
   )
@@ -90,9 +96,10 @@ it('finishes the sign-in, returns to the page, and sends the token to the API', 
   expect(await screen.findByText(/haven't ordered anything/)).toBeInTheDocument()
   expect(window.location.pathname + window.location.search).toBe('/orders')
   expect(authorization).toBe('Bearer secret-access')
+  expect(session).toBe(String(signedInAt))
   expect(sent.get('code')).toBe('one-time')
   expect(sent.get('code_verifier')).toMatch(/^.{43,128}$/)
-  expect(events).toEqual([{ kind: 'signedIn', token: 'Bearer secret-access' }])
+  expect(events).toEqual([{ kind: 'signedIn', token: 'Bearer secret-access', session: String(signedInAt) }])
 
   // A script that gets into the page must not find a token to take.
   const stored = JSON.stringify([Object.entries(window.sessionStorage), Object.entries(window.localStorage)])
@@ -210,20 +217,33 @@ async function openOrdersAgain() {
   await user.click(screen.getByRole('link', { name: 'Your orders' }))
 }
 
-it('does not take a reload for a new sign-in', async () => {
+it('stays in the same session after every reload, until the customer signs out', async () => {
+  await openOrders()
   server.use(
     http.post('https://login.example.com/oauth2/token', () =>
-      HttpResponse.json({ access_token: 'a', id_token: idToken(), token_type: 'Bearer', expires_in: 900 }),
+      HttpResponse.json({ access_token: 'a', id_token: idToken(reloadedAt), token_type: 'Bearer', expires_in: 900 }),
     ),
+    http.get('/api/v1/orders', () => HttpResponse.json([])),
   )
-  await returnFromCognito('/privacy', true)
 
-  openStore()
+  for (let i = 0; i < 2; i++) {
+    const goTo = reload()
+    const trip = goTo.mock.calls[0]?.[0]?.state
+    goTo.mockRestore()
+    cleanup()
+    await returnWith(trip)
+    openStore()
+    expect(await screen.findByText('ada@example.com')).toBeInTheDocument()
+  }
+  expect(window.location.pathname).toBe('/orders')
+  // The test's browser cannot leave the page, and only says so in the console.
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
 
   await vi.waitFor(() => {
-    expect(events.map((e) => e.kind)).toEqual(['cameBack'])
+    expect(events.map((e) => e.kind)).toEqual(['signedIn', 'cameBack', 'cameBack', 'signedOut'])
   })
-  expect(window.location.pathname).toBe('/privacy')
+  expect(new Set(events.map((e) => e.session))).toEqual(new Set([String(signedInAt)]))
 })
 
 it('still finds the page for somebody who left for Cognito before the store was updated', async () => {
@@ -317,7 +337,7 @@ it('asks Cognito for the customer after a reload, without showing a page', async
 
   const goTo = reload()
 
-  expect(goTo).toHaveBeenCalledExactlyOnceWith({ prompt: 'none', state: { page: '/orders', isReload: true }, redirectMethod: 'replace' })
+  expect(goTo).toHaveBeenCalledExactlyOnceWith({ prompt: 'none', state: { page: '/orders', isReload: true, sessionStart: String(signedInAt) }, redirectMethod: 'replace' })
   expect(screen.getByText('Signing in…')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
 

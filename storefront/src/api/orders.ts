@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 
 import { ApiError, request } from './client'
+import { signedInHeaders } from './signedIn'
 
 // The same fields as OrderDto in src/NextAurora.Orders.
 export interface Order {
@@ -20,7 +21,7 @@ export function ordersQuery(getToken: GetToken) {
   return queryOptions({
     queryKey: ordersKey,
     queryFn: async ({ signal }) =>
-      request<Order[]>('/api/v1/orders', { signal, headers: { Authorization: `Bearer ${await getToken()}` } }),
+      request<Order[]>('/api/v1/orders', { signal, headers: await signedInHeaders(getToken) }),
     retry: isWorthRepeating,
   })
 }
@@ -29,7 +30,7 @@ export function ordersQuery(getToken: GetToken) {
 async function placeOrder(getToken: GetToken, id: string, lines: { productId: string; quantity: number }[]) {
   return request<Order>(`/api/v1/orders/${id}`, {
     method: 'PUT',
-    headers: { Authorization: `Bearer ${await getToken()}`, 'Content-Type': 'application/json' },
+    headers: { ...(await signedInHeaders(getToken)), 'Content-Type': 'application/json' },
     body: JSON.stringify({ lines }),
   })
 }
@@ -56,7 +57,7 @@ function forgetOrder(productId: string, id: string) {
 export async function cancelOrder(getToken: GetToken, { id }: Order) {
   const order = await request<Order>(`/api/v1/orders/${id}/cancel`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${await getToken()}` },
+    headers: await signedInHeaders(getToken),
   })
   // Its answer may never have come. The next click on "Order one" is for a new order.
   for (const { productId } of order.lines) forgetOrder(productId, id)

@@ -10,13 +10,14 @@ namespace NextAurora.Api;
 /// where to look for what really happened.
 /// </summary>
 /// <remarks>
-/// A session starts when the customer signs in and ends when they sign in again. Both parts of its ID come
-/// from the token that API Gateway has checked. So nobody can write into somebody else's session, and
-/// the browser does not have to keep an ID for it.
+/// A session starts when the customer signs in and ends when they sign in again. Who they are comes from
+/// the token that API Gateway has checked, so nobody can write into somebody else's session. The time of
+/// the sign-in is in the token too, but it is a new one after a reload, so the browser tells us the first one.
 /// </remarks>
 internal static partial class CustomerSession
 {
     private const string EventsPath = "/api/v1/session-events";
+    private const string StartHeader = "Session-Started";
 
     private static readonly Func<ILogger, string, string, IDisposable?> BeginSession =
         LoggerMessage.DefineScope<string, string>("Customer {CustomerId} in session {SessionId}");
@@ -29,7 +30,7 @@ internal static partial class CustomerSession
         return app.Use(async (context, next) =>
         {
             // Nobody is signed in. API Gateway's log has the request, and there is no story to add it to.
-            if (FindId(context.User) is not { } sessionId)
+            if (FindId(context) is not { } sessionId)
             {
                 await next(context);
                 return;
@@ -53,10 +54,10 @@ internal static partial class CustomerSession
     /// <summary>What only the browser knows: when somebody arrives or leaves, and which errors they saw.</summary>
     public static IEndpointRouteBuilder MapSessionEvents(this IEndpointRouteBuilder app)
     {
-        app.MapPost(EventsPath, (SessionEvent happened, ClaimsPrincipal user, ILoggerFactory loggers) =>
+        app.MapPost(EventsPath, (SessionEvent happened, HttpContext context, ILoggerFactory loggers) =>
         {
             // API Gateway already refuses a request without a valid token, as for the orders.
-            if (FindId(user) is null) return Results.Unauthorized();
+            if (FindId(context) is null) return Results.Unauthorized();
 
             var logger = loggers.CreateLogger(typeof(CustomerSession));
             switch (happened.Kind)
@@ -75,13 +76,25 @@ internal static partial class CustomerSession
 
     /// <summary>
     /// For example "20261227T153012Z-3f2a91c0": when the customer signed in, and the start of their ID. Sorting by
-    /// it puts the newest session first. A renewed token keeps the time of the sign-in, so the session goes on.
+    /// it puts the newest session first.
     /// </summary>
-    public static string? FindId(ClaimsPrincipal user) =>
-        user.FindFirstValue("sub") is { Length: >= 8 } customerId
-        && long.TryParse(user.FindFirstValue("auth_time"), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
-        && seconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
-            ? string.Create(CultureInfo.InvariantCulture, $"{DateTimeOffset.FromUnixTimeSeconds(seconds):yyyyMMdd'T'HHmmss'Z'}-{customerId.AsSpan(0, 8)}")
+    public static string? FindId(HttpContext context)
+    {
+        if (context.User.FindFirstValue("sub") is not { Length: >= 8 } customerId) return null;
+        if (ReadTime(context.User.FindFirstValue("auth_time")) is not { } signedIn) return null;
+
+        // A renewed token keeps the time of the sign-in, but the tokens after a reload have a new one. The browser
+        // could send any time. A wrong one only mixes up that customer's own log, so it just has to be possible.
+        var start = ReadTime(context.Request.Headers[StartHeader].ToString()) is { } first
+            && first <= signedIn && first >= signedIn.AddDays(-1) ? first : signedIn;
+
+        return string.Create(CultureInfo.InvariantCulture, $"{start:yyyyMMdd'T'HHmmss'Z'}-{customerId.AsSpan(0, 8)}");
+    }
+
+    private static DateTimeOffset? ReadTime(string? seconds) =>
+        long.TryParse(seconds, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        && value <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
+            ? DateTimeOffset.FromUnixTimeSeconds(value)
             : null;
 
     [LoggerMessage(LogLevel.Information, "{Method} {Path} answered {Status} in {ElapsedMs} ms")]

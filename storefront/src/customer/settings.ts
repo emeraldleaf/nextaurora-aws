@@ -37,7 +37,10 @@ export function oidcSettings({ clientId, issuer, loginUrl }: SignInConfig): User
     // Tokens stay in memory. Browser storage can be read by any script that gets into the page. A
     // reload loses them. Cognito remembers the customer for an hour, so the page then asks it for new ones.
     userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
-    // What has to survive the trip to the sign-in page: random values that work once, and no token.
+    // Keeps the time of the sign-in, which the library would leave out. The session in the log starts there.
+    filterProtocolClaims: false,
+    // What has to survive the trip to the sign-in page: random values that work once, the customer's page
+    // and the start of their session. No token.
     stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
   }
 }

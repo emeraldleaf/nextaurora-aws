@@ -1452,10 +1452,10 @@
    "scope": "org",
    "repo": "nextaurora-aws",
    "tags": "aws,cognito,observability,security",
-   "title": "For a customer's session in the log, use sub and auth_time from the checked token: a renewed token keeps auth_time, and the browser has to store nothing",
-   "body": "Cognito's access token has auth_time, and refreshing a token does not reset it. origin_jti also stays the same on a refresh, but it belongs to the refresh token, so signing in again without a page (prompt=none, as after a reload) gives a new one. A random ID from the browser can be forged, and keeping one there for diagnostics raises the question of consent. The API only sees claims on routes with the authorizer, so public routes have no session. Not proven yet: that auth_time also stays the same with prompt=none.",
-   "symptom": "a session ID that any caller can choose, or a new session every 15 minutes",
-   "fix": "Open a log scope with CustomerId and SessionId before UseExceptionHandler, so the exception's own line has them too. Read auth_time as Unix seconds and treat anything else as no session.",
+   "title": "For a customer's session in the log, take the customer from the checked token, but let the tab keep the time of the first sign-in: Cognito writes a new auth_time after every reload",
+   "body": "Cognito's access token has sub and auth_time. Refreshing a token does not reset auth_time. Signing in again without a page (prompt=none, as after a reload of a page that keeps its tokens in memory) does: on the live store, the customer's reload got a session of its own, with the time of the reload. origin_jti changes then too. So auth_time alone splits the story just where somebody reloads because of an error. A random session ID from the browser can be forged. The first auth_time from the browser, joined to the sub from the token, can only mix up that customer's own log. The API only sees claims on routes with the authorizer, so public routes have no session.",
+   "symptom": "a session ID that any caller can choose, or a new session after every reload",
+   "fix": "Keep the ID token's auth_time in sessionStorage, carry it through the prompt=none redirect in the OIDC state, forget it on sign-out, and send it as a header. In the API, use it only when it is not after the token's auth_time and at most a day before it, and else use the token's. oidc-client-ts leaves auth_time out of the profile unless filterProtocolClaims is false. Open the log scope before UseExceptionHandler, so the exception's own line has it too.",
    "aliases": [
     "session logging",
     "user journey",
@@ -1466,7 +1466,7 @@
     "group logs by user session",
     "see what a customer did before an error"
    ],
-   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-step-up-authentication.html and https://repost.aws/knowledge-center/cognito-revoke-refresh-tokens (read 2026-12-27)"
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-step-up-authentication.html and https://repost.aws/knowledge-center/cognito-revoke-refresh-tokens (read 2026-12-27), and the live store's log on 2026-12-28 (UTC): signed in at 01:59:50, and the reload at 02:01:32 had a new auth_time"
   },
   {
    "key": "xray_udp_exporter_breaks_silently_from_otel_1_18",

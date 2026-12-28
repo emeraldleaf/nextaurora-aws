@@ -282,8 +282,8 @@ it('gives the ID of a failed request, so that the owner can find it in the log',
   // Once each, however often React draws them and the store tries again.
   await waitFor(() => {
     expect(events).toEqual([
-      { kind: 'sawError', detail: 'request order-failed answered 503', token: 'Bearer the-token' },
-      { kind: 'sawError', detail: 'request cancel-failed answered 503', token: 'Bearer the-token' },
+      { kind: 'sawError', detail: 'request order-failed answered 503', token: 'Bearer the-token', session: null },
+      { kind: 'sawError', detail: 'request cancel-failed answered 503', token: 'Bearer the-token', session: null },
     ])
   })
 })
