@@ -17,7 +17,7 @@ flowchart LR
     gateway -->|one line for each request| gatewayLog[(API Gateway's log)]
     gateway -->|counts the 5xx answers| alarm[Alarm]
     api -->|JSON lines on the console| appLog[(App's log)]
-    api -->|a timeline of each request| xray[(X-Ray)]
+    api -->|timelines of<br/>some requests| xray[(X-Ray)]
     appLog --> dashboard[Dashboard]
     gatewayLog -->|when no code ran| owner
     alarm -->|email with a link| owner([Owner])
@@ -34,17 +34,32 @@ A log message looks like text, but each value also becomes a field of its own. .
 private partial void LogPlaced(Guid orderId, decimal total, string currency);
 ```
 
-The app writes to the console, and Lambda sends that to CloudWatch. So there is no logging library, no network call, and nothing that can get lost when Lambda pauses the app. This is one from a test run, slightly shortened:
+The app writes to the console, and Lambda sends that to CloudWatch. So there is no logging library, no network call, and nothing that can get lost when Lambda pauses the app. This is a real line, from an order by a made-up customer. In the log, it is all on one line:
 
 ```json
 {
+  "EventId": 1802955756,
   "LogLevel": "Information",
   "Category": "NextAurora.Orders.Features.PlaceOrderHandler",
-  "Message": "Order placed: 971cf5f2-762b-4f5f-865f-dad04f59a6f6 for 398.00 USD",
-  "State": { "OrderId": "971cf5f2-762b-4f5f-865f-dad04f59a6f6", "Total": "398.00", "Currency": "USD" },
+  "Message": "Order placed: 4221b009-30ec-42b1-8128-f05b58afc54e for 398.00 USD",
+  "State": {
+    "OrderId": "4221b009-30ec-42b1-8128-f05b58afc54e",
+    "Total": 398.00,
+    "Currency": "USD",
+    "{OriginalFormat}": "Order placed: {OrderId} for {Total} {Currency}"
+  },
   "Scopes": [
-    { "RequestId": "JEgLqipKiYcEMLQ=", "RequestPath": "/api/v1/orders/971cf5f2-762b-4f5f-865f-dad04f59a6f6" },
-    { "CustomerId": "3f2a91c0-0000-0000-0000-000000000001", "SessionId": "20261227T153012Z-3f2a91c0" }
+    {
+      "Message": "RequestPath:/api/v1/orders/4221b009-30ec-42b1-8128-f05b58afc54e RequestId:JEgLqipKiYcEMLQ=",
+      "RequestId": "JEgLqipKiYcEMLQ=",
+      "RequestPath": "/api/v1/orders/4221b009-30ec-42b1-8128-f05b58afc54e"
+    },
+    {
+      "Message": "Customer 3f2a91c0-0000-0000-0000-000000000001 in session 20261227T153012Z-3f2a91c0",
+      "CustomerId": "3f2a91c0-0000-0000-0000-000000000001",
+      "SessionId": "20261227T153012Z-3f2a91c0",
+      "{OriginalFormat}": "Customer {CustomerId} in session {SessionId}"
+    }
   ]
 }
 ```

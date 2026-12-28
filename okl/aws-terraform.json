@@ -846,6 +846,29 @@
    "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html (read 2026-12-26)"
   },
   {
+   "key": "aws_cold_start_what_each_cure_costs",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet",
+   "title": "Look at which part of a cold start is slow before choosing SnapStart or provisioned concurrency, and expect a small quota to rule one out",
+   "body": "why: SnapStart saves the init phase. For an ASP.NET Core app, most of a cold start can be the first request compiling code, which SnapStart keeps unless SnapshotRestore.RegisterBeforeSnapshot sends a request through the app first. Here init was 0.4 of 2.3 seconds. SnapStart works only on a published version, and .NET pays for each one that is kept: about $4 a month at 1 GB in us-east-2, plus each restore. Provisioned concurrency for one 1 GB Arm copy is about $9 a month, and AWS allows at most the unreserved concurrency minus 100, so a new project with a quota of 10 gets none. RDS Proxy is no cure for a cold start. It costs $0.015 for each vCPU of the database an hour, about $22 a month for a db.t4g.micro, does not pass on a PostgreSQL cancel request, and keeps a connection for one client after a SET.",
+   "symptom": "SnapStart is on and the first request is hardly faster, or put-provisioned-concurrency-config is refused in a new account",
+   "fix": "read Init Duration and Duration of a first request separately, compile before deploying and measure more memory first, then try SnapStart with a request before the snapshot",
+   "aliases": [
+    "RegisterBeforeSnapshot",
+    "provisioned concurrency quota",
+    "CancelRequest RDS Proxy",
+    "cold start cost"
+   ],
+   "triggers": [
+    "reduce .NET Lambda cold starts",
+    "explain why SnapStart is not used",
+    "explain why RDS Proxy is not used"
+   ],
+   "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/provisioned-concurrency.html, snapstart.html, https://aws.amazon.com/blogs/dotnet/blog-improving-snapstart-performance-in-net-lambdas/, https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-proxy.html and the AWS price list for us-east-2 (read 2026-12-28); measurements in issue 5"
+  },
+  {
    "key": "aws_s3_no_acls",
    "type": "Rule",
    "scope": "org",
@@ -1364,6 +1387,29 @@
     "stack traces have no line numbers"
    ],
    "found_by": "0 of 7 stack traces in this project's logs had a line. After the change, 40 of 40 published files were the same for two commits in two folders, and the package logged /src/NextAurora.Catalog/CatalogModule.cs:line 35 on Linux (2026-12-28)"
+  },
+  {
+   "key": "coverlet_empty_with_pathmap",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,method",
+   "title": "Coverage of a .NET build with PathMap comes out empty and without an error: measure a copy without it",
+   "body": "why: PathMap changes the source paths in the symbols, for example to /src/File.cs. coverlet looks for the sources there, finds none and leaves the assemblies out. The tests pass and the report has 0 of 0 lines. dotnet-coverage collect gave an empty report for the same build, on a Mac with an Arm processor. Why was not looked into.",
+   "symptom": "a cobertura file with lines-valid=\"0\" and an empty <packages />, although every test passed",
+   "fix": "measure in a copy of the repository: remove PathMap from Directory.Build.props, add coverlet.collector, run dotnet test -c Debug --collect 'XPlat Code Coverage', and leave Migrations out of the sum",
+   "aliases": [
+    "lines-valid 0",
+    "empty packages cobertura",
+    "XPlat Code Coverage",
+    "dotnet-coverage empty"
+   ],
+   "triggers": [
+    "measure .NET test coverage",
+    "a coverage report is empty",
+    "set PathMap"
+   ],
+   "found_by": "coverlet.collector 6.0.4 in this repo: 0 of 0 lines with PathMap, 662 of 706 without it, from the same 117 tests (2026-12-28)"
   },
   {
    "key": "oidc_client_renewal_gives_up",

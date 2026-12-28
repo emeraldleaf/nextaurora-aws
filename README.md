@@ -23,8 +23,8 @@ However many copies of the app run at once, the last item is sold once.
 
 | Question | Answer | Where |
 | --- | --- | --- |
-| Can it oversell? | No. 32 orders sent at once to two copies of the app, for the last 12 items, sold exactly 12 | [Signing in and ordering](#signing-in-and-ordering) |
-| What if a click is sent twice? | The same order sent 40 times at once was placed once, and 40 cancellations returned the stock once | [The picture](docs/order-once.excalidraw.svg) |
+| Can it oversell? | No. A test on a real PostgreSQL sends 12 orders at once for the last 3 items. It sells 3 and refuses 9 | [Signing in and ordering](#signing-in-and-ordering) |
+| What if a click is sent twice? | It counts once. The tests send the same order 8 times at once, and cancel one 8 times at once. The stock changes once each time | [The picture](docs/order-once.excalidraw.svg) |
 | Who can deploy? | Only `main`, after its checks pass. No AWS keys are stored, and a pull request can only read AWS | [Security](#security) |
 | How do you find out what broke? | An email arrives, and its link opens a page that names the exception. One ID follows a request through every log | [When something goes wrong](docs/operations.md) |
 | What if a customer calls about a problem? | Their session is in the log as a story: signed in, ordered, saw an error, signed out. X-Ray shows their requests as timelines | [How it is built](docs/observability.md) |
@@ -66,6 +66,14 @@ AWS starts a new copy of the function when none is running, and its first produc
 | And with 1024 MB, which also doubles the processor share | 2.3 seconds | 2.3 to 2.4 | 4 |
 
 Starting the copy adds about 0.4 seconds. The database query took at most 0.26 seconds of the first version's 8. In a copy of the app on a Mac, three quarters of the request was compiling code, which is why compiling early came first. [Issue #5](https://github.com/emeraldleaf/nextaurora-aws/issues/5) has every measurement.
+
+That leaves 2.3 seconds for the first visitor after a quiet period, who sees "Loading products…" meanwhile. For a demo, that is acceptable. These are the usual ways to go further, at the prices of December 2026:
+
+| Not here | What it does | Why not |
+| --- | --- | --- |
+| Provisioned concurrency | Keeps one copy ready all the time | About $9 a month. AWS also refuses it for a project that may run 100 copies or fewer at once, and this one may run 10 |
+| SnapStart | Starts a copy from a snapshot of one that has already started | By itself, it can only save the 0.4 seconds of starting. To save more, the app would have to answer a product request before AWS takes the snapshot. Every deployment would also have to publish a version, at about $4 a month for each one that is kept. It is the first thing to try when real customers wait |
+| RDS Proxy | Shares a few database connections among many copies | It does not help a first request. It protects a database from too many connections, for about $22 a month, and [ten copies cannot open too many](#how-much-it-can-take) |
 
 ## How it works
 
@@ -137,7 +145,7 @@ sequenceDiagram
     api->>store: The order, new or found
 ```
 
-- **The function never checks a token itself.** API Gateway does that first, with Cognito's public keys, so a bad request costs almost nothing. The function has no internet access, so it could not fetch those keys. Only API Gateway may call it, and it answers 401 when there is no customer.
+- **The function never checks a token itself.** API Gateway does that first, with Cognito's public keys, so a bad request costs almost nothing. The function could not fetch those keys itself: while the database is on, it has no internet access. Only API Gateway may call it, and it answers 401 when there is no customer.
 - **A token lasts 15 minutes, but the customer stays signed in.** API Gateway cannot cancel a token, so a short life limits what a stolen one can do. The page renews it a minute before it runs out, for up to 8 hours after signing in. Signing out asks Cognito to cancel the token that gets the new ones, in every open tab. If renewing fails, as on a laptop that has just woken up without a network, the next request renews it first.
 - **Tokens stay in the page's memory**, not in browser storage, where any script that gets into the page could read them. A reload loses them. Cognito remembers the customer for an hour after they signed in, so the page then asks it for new ones, and nobody has to click. After that hour, a reload means signing in again. A server that holds the tokens and gives the browser a cookie would do without this trip to Cognito. That is the better choice for a real shop, and one more thing to run.
 - **The browser makes up the order's ID.** A double click or a retry sends the same ID, and gets the first order back. The browser keeps the ID until there is an answer, so this also holds after a reload.
@@ -197,7 +205,7 @@ There are two folders because a deployment must not be able to change its own pe
 | `src/NextAurora.Catalog` | The Catalog module: products, search and stock, in its own database schema |
 | `src/NextAurora.Orders` | The Orders module: placing, cancelling and listing orders, in its own database schema |
 | `src/NextAurora.Shared` | The two kinds of exception that every module can throw: "conflict" and "not found". Nothing else is shared |
-| `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
+| `tests/NextAurora.Tests` | The .NET tests. More than half of them run on a real PostgreSQL |
 | `storefront` | The store's pages: React and TypeScript, with their own tests. [Its README](storefront/README.md) explains how a click becomes an order, and why the code is the way it is |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
 | `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, customer accounts in Cognito, a dashboard, and optional alarms. When switched on, also the network, the database, and the migrate function. Applied by CI |
@@ -238,7 +246,7 @@ A request that cannot be done, such as an order for something sold out, throws a
 
 ![NextAurora is a modular monolith. One application, deployed as one package, holds the Orders and Catalog modules. Orders reaches Catalog only through ICatalogStock, with a method call. Both use one PostgreSQL database, each with its own schema, and one transaction covers both. Numbered steps follow an order from sign-in to commit.](docs/modular-monolith.excalidraw.svg)
 
-Each module is its own project with one public class, such as `CatalogModule`, and at most a small contract for the others, such as `ICatalogStock` and what it returns. Everything else in it is internal, so the compiler stops one module from reaching into another's tables.
+Each module is its own project with one public class, such as `CatalogModule`, and at most a small contract for the others, such as `ICatalogStock` and what it returns. Apart from the generated migrations, everything else in it is internal, so the compiler stops one module from reaching into another's tables.
 
 ## How a change is made
 
@@ -266,7 +274,9 @@ flowchart TB
 
 The lessons are in [okl](https://github.com/emeraldleaf/okl). A coding agent gets the ones that fit each task and each file it opens, so a mistake made once is less likely to come back. A lesson can have a check that proves it. When the files it is about change, `git push` stops until that check has passed again. See [Lessons for coding agents](#lessons-for-coding-agents).
 
-GitHub accepts a commit on `main` only when the tests, the scans and the plan have passed for it.
+GitHub accepts a commit on `main` only when the tests, the scans and the plan have passed for it. [main-ruleset.json](.github/main-ruleset.json) is a copy of that rule. GitHub does not read the file, so a change to the rule has to be made in both places.
+
+Pull requests from a fork or from Dependabot get no plan, because GitHub gives them no way into AWS, and it counts a skipped check as passed. So before merging one, the owner reads the change and then makes the plan: by merging `main` into Dependabot's branch (or pushing an empty commit to it, if it is up to date), or by pushing the fork's commits to a branch of this repository and opening a pull request from there.
 
 | Environment | What it is | Changed by |
 | --- | --- | --- |
@@ -282,7 +292,7 @@ There is no separate environment for acceptance tests (UAT). It would double the
 
 ## How it is tested
 
-Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](https://testcontainers.com) starts in Docker. A fake database could not run the tests that matter most here, because it has no row locks.
+More than half of the .NET tests run on a real PostgreSQL 18, which [Testcontainers](https://testcontainers.com) starts in Docker. A fake database could not run the tests that matter most here, because it has no row locks.
 
 | Kind | What it proves | Tests |
 | --- | --- | --- |
@@ -296,9 +306,9 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 82 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 21 |
 
-Every pull request runs all of them, plus a security scan and, except for Dependabot's, a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
+Every pull request runs all of them, plus a security scan and, except for those from Dependabot or a fork, a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
 
-Measured on December 27, 2026, without the generated migrations, the tests run 89% of the app's lines and 99% of the store's. Every line of the handlers that place, cancel and list orders is covered. What is left is mostly code that needs AWS itself, such as the migrate function and the connection to RDS, and the start of the app. Each deployment runs that part for real. For the store, `npm test` fails below 95%, and counts files that have no test at all.
+Measured on December 28, 2026, without the generated migrations, the tests run 94% of the app's lines and 99% of the store's. Every line of the handlers that place, cancel and list orders is covered. What is left is mostly code that needs AWS itself, such as the migrate function and the connection to RDS, and the start of the app. Each deployment runs that part for real. For the store, `npm test` fails below 95%, and counts files that have no test at all.
 
 ### How much it can take
 
@@ -371,7 +381,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Risk | What limits it |
 | --- | --- |
 | Someone steals an AWS key | There is none to steal. GitHub Actions signs in with a token that lasts an hour at most, and functions get short-lived credentials from AWS |
-| Bad code reaches AWS | A GitHub rule lets `main` accept only commits that passed the tests, the security scan and `terraform plan`. A pull request can only read AWS. Dependabot's get no plan until a person adds to them, because GitHub gives them no secrets |
+| Bad code reaches AWS | A GitHub rule lets `main` accept only commits that passed the tests, the security scan and `terraform plan`. A pull request can only read AWS. One from a fork or from Dependabot gets no plan, and [needs one before it is merged](#how-a-change-is-made) |
 | A deployment gives itself more access | It cannot change its own roles, and every function role must carry a [permissions boundary](#iam-policies) |
 | Someone reaches the database | It has no public address, and its firewall only lets the functions in. Storage and connections are encrypted |
 | A bug in the API lets somebody at the database | The API signs in as a user who can read the store, place orders and change four columns. It cannot delete an order, change a price or touch a table, and it cannot read the password of the user who can. The migrations use that one, in a function that nobody can call from outside |
@@ -381,7 +391,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
 | Someone guesses or steals a password | Everyone needs a second step from an authenticator app. New customers set it up right after they confirm their email address, and cannot get in before they do. Cognito makes each wrong guess wait longer, up to about 15 minutes, and a failed sign-in does not say whether the address has an account. Signing up does. Our code never sees a password |
 | Someone uses a customer's token | Both kinds stay in the page's memory. The one for the API works for 15 minutes at most. It can call this API and read the customer's own email address, but cannot change the account. The one that gets new tokens works for up to 8 hours. Signing out asks Cognito to cancel the one that the page has |
-| A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. A test signs in as two customers to prove it |
+| A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. Tests with two customers show that neither can see or cancel the other's orders. They name the customer without a token, because checking it is API Gateway's part |
 | Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
 | One customer takes all the stock | A customer can have 5 of each product at most, counting all orders they have not cancelled. The count happens while the product is locked, so many orders at once do not get around it. Somebody with several accounts still can, until there are payments |
 | Customers do not know what is kept about them | The [Your data](https://d38yluonbynlm6.cloudfront.net/privacy) page says what, why and for how long. There is no cookie banner, because the browser keeps nothing that needs one. What signed-in customers do is logged under a random ID for 14 days, to help them when something goes wrong. Timelines of requests are kept for 30 |
@@ -472,6 +482,12 @@ You also need Terraform 1.11 or later, the AWS CLI signed in to your account, an
 
 7. Decide whether you want the database now. It costs about $29 a month and is on by default. To keep it, do the two checks in [Turn the database on](#turn-the-database-on) first. To start without it, set the default of `database_enabled` to `false` in `infra/app/variables.tf`.
 8. Commit and push to `main`. The workflow's `terraform apply` step prints `store_url`, the address to open, and `api_url`; `curl` that one with `/health` on the end. The first run takes a few minutes longer, because CloudFront sends its settings around the world.
+
+9. When that run is green, protect `main`. Run this in the top folder of the repository. From then on, GitHub accepts only commits that passed the checks, and nobody can delete the branch or rewrite its history.
+
+   ```bash
+   gh api repos/{owner}/{repo}/rulesets --input .github/main-ruleset.json
+   ```
 
 After that, work in pull requests: opening one runs the tests and `terraform plan`, and merging it runs `terraform apply`.
 

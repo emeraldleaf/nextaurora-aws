@@ -10,8 +10,8 @@ using Npgsql;
 namespace NextAurora.Catalog;
 
 /// <summary>
-/// The module's front door. Besides this, only <see cref="ICatalogStock"/> and what it returns are public. Everything else is
-/// internal, so the compiler stops another module from using Catalog's tables or classes directly.
+/// The module's front door. Besides this, other projects can use only <see cref="ICatalogStock"/> and what it returns.
+/// The rest is internal, so the compiler stops another module from using Catalog's tables or classes directly.
 /// </summary>
 public static class CatalogModule
 {

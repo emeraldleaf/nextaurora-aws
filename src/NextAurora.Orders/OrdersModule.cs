@@ -10,7 +10,7 @@ using Npgsql;
 
 namespace NextAurora.Orders;
 
-/// <summary>The module's front door, and its only public type.</summary>
+/// <summary>The module's front door, and the only class that other projects can use.</summary>
 public static class OrdersModule
 {
     // Cognito's permanent ID for a customer. An email address can change, and this cannot.
