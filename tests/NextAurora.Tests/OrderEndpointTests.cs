@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using NextAurora.Catalog.Domain;
 using NextAurora.Orders.Features;
 using Npgsql;
@@ -171,9 +172,15 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
         await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
 
         await store.DropConnectionsAsync();
+        var before = store.Log.Count();
 
         await ReadAsync(await PlaceAsync(Guid.NewGuid(), (product, 1)));
         (await store.GetStockAsync(product.Id)).Should().Be(3);
+
+        // The log mentions the second try, and not as an error: the customer got the order.
+        var log = store.Log.Skip(before).ToArray();
+        log.Should().Contain(l => l.Message.Contains("will be retried", StringComparison.Ordinal));
+        log.Should().OnlyContain(l => l.Level < LogLevel.Error);
     }
 
     // A function that freezes halfway through an order must not keep everyone else from the product.
@@ -365,6 +372,25 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
 
         (await store.GetStockAsync(product.Id)).Should().Be(5);
         (await ListAsync(_customer)).Should().ContainSingle().Which.CancelledAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task The_log_says_what_happened_to_an_order_but_not_whose_it_is()
+    {
+        var product = await store.AddProductAsync("Logged", stock: 2);
+        var (id, refused) = (Guid.NewGuid(), Guid.NewGuid());
+
+        await ReadAsync(await PlaceAsync(id, (product, 2)));
+        await ReadAsync(await PlaceAsync(id, (product, 2)));
+        await PlaceAsync(refused, (product, 1));
+        await ReadAsync(await CancelAsync(_customer, id));
+        await ReadAsync(await CancelAsync(_customer, id));
+
+        store.Log.Select(l => l.Message).Where(m => m.Contains($"{id}", StringComparison.Ordinal) && m.StartsWith("Order ", StringComparison.Ordinal))
+            .Should().Equal($"Order placed: {id} for 19.98 USD", $"Order repeated: {id} was already placed, so nothing changed", $"Order cancelled: {id}");
+        store.Log.Should().ContainSingle(l => l.Message.StartsWith($"Order refused: {refused} because: ", StringComparison.Ordinal))
+            .Which.Level.Should().Be(LogLevel.Information);
+        store.Log.Should().NotContain(l => l.Message.Contains(_customer, StringComparison.Ordinal));
     }
 
     [Fact]

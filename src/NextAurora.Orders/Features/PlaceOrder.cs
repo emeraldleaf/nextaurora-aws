@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using NextAurora.Catalog;
 using NextAurora.Orders.Data;
 using NextAurora.Orders.Domain;
@@ -34,18 +35,22 @@ internal sealed record PlaceOrderLine(Guid ProductId, int Quantity);
 /// <summary>The order, or why it conflicts with the store as it is now.</summary>
 internal sealed record PlaceOrderResult(OrderDto? Order, string? Conflict = null);
 
-internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock stock)
+internal sealed partial class PlaceOrderHandler(OrdersDbContext context, ICatalogStock stock, ILogger<PlaceOrderHandler> logger)
 {
     /// <summary>
     /// Takes the stock and saves the order in one transaction, so there is never one without the other.
     /// </summary>
-    public Task<PlaceOrderResult> HandleAsync(Guid id, string customerId, PlaceOrderRequest request, CancellationToken ct)
+    public async Task<PlaceOrderResult> HandleAsync(Guid id, string customerId, PlaceOrderRequest request, CancellationToken ct)
     {
         var quantities = request.Lines!.ToDictionary(l => l!.ProductId, l => l!.Quantity);
 
         // When a connection dies, everything in here runs again from the start, in a new transaction.
-        return context.Database.CreateExecutionStrategy().ExecuteAsync(
+        var result = await context.Database.CreateExecutionStrategy().ExecuteAsync(
             token => PlaceAsync(id, customerId, quantities, token), ct);
+
+        // A refusal is a normal answer and not an error, so it does not set off the alarm.
+        if (result.Conflict is { } reason) LogRefused(id, reason);
+        return result;
     }
 
     private async Task<PlaceOrderResult> PlaceAsync(Guid id, string customerId, Dictionary<Guid, int> quantities, CancellationToken ct)
@@ -63,9 +68,10 @@ internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock s
             if (!IsSame(earlier, customerId, quantities)) return IdIsTaken;
 
             // A late retry must not look like a new order. The store then uses a new ID for the next one.
-            return earlier.CancelledAt is null
-                ? new(OrderDto.From(earlier))
-                : new(null, "You cancelled this order. To have it after all, order again.");
+            if (earlier.CancelledAt is not null) return new(null, "You cancelled this order. To have it after all, order again.");
+
+            LogRepeated(id);
+            return new(OrderDto.From(earlier));
         }
 
         if (products is null)
@@ -98,6 +104,7 @@ internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock s
         }
 
         await transaction.CommitAsync(ct);
+        LogPlaced(id, order.Total, order.Currency);
         return new(OrderDto.From(order));
     }
 
@@ -123,4 +130,15 @@ internal sealed class PlaceOrderHandler(OrdersDbContext context, ICatalogStock s
         string.Equals(order.CustomerId, customerId, StringComparison.Ordinal)
         && order.Lines.Count == quantities.Count
         && order.Lines.All(l => quantities.TryGetValue(l.ProductId, out var quantity) && quantity == l.Quantity);
+
+    // The order's ID is enough to look it up. Who the customer is stays out of the log. The dashboard
+    // counts these lines by their first words.
+    [LoggerMessage(LogLevel.Information, "Order placed: {OrderId} for {Total} {Currency}")]
+    private partial void LogPlaced(Guid orderId, decimal total, string currency);
+
+    [LoggerMessage(LogLevel.Information, "Order repeated: {OrderId} was already placed, so nothing changed")]
+    private partial void LogRepeated(Guid orderId);
+
+    [LoggerMessage(LogLevel.Information, "Order refused: {OrderId} because: {Reason}")]
+    private partial void LogRefused(Guid orderId, string reason);
 }

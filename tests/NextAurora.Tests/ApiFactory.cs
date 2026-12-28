@@ -3,18 +3,22 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace NextAurora.Tests;
 
-internal sealed class ApiFactory(string? connectionString) : WebApplicationFactory<Program>
+internal sealed class ApiFactory(string? connectionString, string environment = "Testing") : WebApplicationFactory<Program>
 {
     /// <summary>The header that says which customer a test request comes from. Only the tests know it.</summary>
     public const string CustomerHeader = "X-Test-Customer";
 
+    /// <summary>Everything the API has logged so far.</summary>
+    public LogCollector Logs { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder) => builder
-        .UseEnvironment("Testing")
+        .UseEnvironment(environment)
         .UseSetting("ConnectionStrings:nextaurora", connectionString)
-        .ConfigureServices(services => services.AddSingleton<IStartupFilter, SignIn>());
+        .ConfigureServices(services => services.AddSingleton<IStartupFilter, SignIn>().AddSingleton<ILoggerProvider>(Logs));
 
     /// <summary>Stands in for API Gateway, which checks the token on AWS and passes on what it says.</summary>
     private sealed class SignIn : IStartupFilter

@@ -4,6 +4,8 @@ export class ApiError extends Error {
     readonly status: number,
     /** Why, in words for the customer. Only some answers have it. */
     readonly detail?: string,
+    /** API Gateway's ID for the request. The same one is in every log. */
+    readonly requestId?: string,
   ) {
     super(`The API answered ${String(status)}`)
   }
@@ -16,5 +18,7 @@ export async function request<T>(path: string, init: RequestInit): Promise<T> {
 
   // Something between here and the API may have answered, with a page and not with JSON.
   const problem = (await response.json().catch(() => null)) as { detail?: string } | null
-  throw new ApiError(response.status, problem?.detail)
+  // From the header and not from the answer, because it is also there when the API crashed or ran out of time.
+  // On a developer's machine there is no API Gateway, and no ID.
+  throw new ApiError(response.status, problem?.detail, response.headers.get('apigw-requestid') ?? undefined)
 }

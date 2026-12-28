@@ -7,6 +7,7 @@ import { useCustomer, type SignedInCustomer } from '@/customer/customer'
 import { formatPrice } from '@/formatPrice'
 
 import { CancelOrder } from './CancelOrder'
+import { ErrorId } from './ErrorId'
 
 export function Orders() {
   const customer = useCustomer()
@@ -46,6 +47,7 @@ function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
     return (
       <p role="alert" className="text-red-700">
         Couldn&apos;t load your orders. Please try again in a minute.
+        <ErrorId error={error} />
       </p>
     )
   }

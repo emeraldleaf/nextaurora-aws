@@ -103,9 +103,27 @@ run "alarm_reaches_the_owner" {
   }
 
   variables {
-    name   = "sample"
-    api_id = "abc123"
-    email  = "someone@example.com"
+    name                = "sample"
+    api_id              = "abc123"
+    database_identifier = "sample"
+    dashboard_url       = "https://dashboard.example.com"
+    email               = "someone@example.com"
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.database_storage[0].dimensions.DBInstanceIdentifier == "sample" &&
+      contains(aws_cloudwatch_metric_alarm.database_storage[0].alarm_actions, aws_sns_topic.this.arn)
+    )
+    error_message = "The storage alarm watches the wrong database, or tells nobody."
+  }
+
+  assert {
+    condition = alltrue([
+      for alarm in [aws_cloudwatch_metric_alarm.server_errors, aws_cloudwatch_metric_alarm.database_storage[0]] :
+      strcontains(alarm.alarm_description, "https://dashboard.example.com")
+    ])
+    error_message = "The email must say where to look."
   }
 
   assert {
@@ -116,6 +134,46 @@ run "alarm_reaches_the_owner" {
   assert {
     condition     = aws_sns_topic_subscription.email.topic_arn == aws_sns_topic.this.arn
     error_message = "The address is not subscribed to the alarm."
+  }
+}
+
+run "dashboard_shows_what_exists" {
+  module {
+    source = "./modules/dashboard"
+  }
+
+  variables {
+    name                = "sample"
+    api_id              = "abc123"
+    function_log_group  = "/aws/lambda/sample"
+    database_identifier = "sample"
+    alarm_arns          = ["arn:aws:cloudwatch:us-east-1:111122223333:alarm:sample"]
+  }
+
+  assert {
+    condition = (
+      [for widget in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets : widget.properties.title if widget.type == "alarm"] == ["Alarms"] &&
+      length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets) == 9
+    )
+    error_message = "A panel is missing."
+  }
+
+  assert {
+    condition = alltrue([
+      for widget in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets :
+      startswith(widget.properties.query, "SOURCE '/aws/lambda/sample'\n") if widget.type == "log"
+    ])
+    error_message = "A query reads the wrong log."
+  }
+
+  # Panels that overlap are moved by the console, and the page looks different from this code.
+  assert {
+    condition = length(flatten([
+      for w in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets : [for x in range(w.x, w.x + w.width) : [for y in range(w.y, w.y + w.height) : "${x},${y}"]]
+      ])) == length(distinct(flatten([
+        for w in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets : [for x in range(w.x, w.x + w.width) : [for y in range(w.y, w.y + w.height) : "${x},${y}"]]
+    ])))
+    error_message = "Two panels are in the same place."
   }
 }
 

@@ -152,6 +152,15 @@
       "Resource": "arn:aws:cloudwatch:${region}:${account_id}:alarm:nextaurora-*"
     },
     {
+      "Sid": "ManageDashboard",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:DeleteDashboards",
+        "cloudwatch:PutDashboard"
+      ],
+      "Resource": "arn:aws:cloudwatch::${account_id}:dashboard/nextaurora"
+    },
+    {
       "Sid": "ManageAlarmTopic",
       "Effect": "Allow",
       "Action": [

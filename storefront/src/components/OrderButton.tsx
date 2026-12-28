@@ -6,6 +6,8 @@ import { hasUnansweredOrder, isWorthRepeating, orderIdFor, orderOne, ordersKey }
 import { productsKey, type Product } from '@/api/products'
 import { useCustomer } from '@/customer/customer'
 
+import { ErrorId } from './ErrorId'
+
 const buttonStyle =
   'rounded-md border border-zinc-900 px-3 py-1.5 text-sm font-medium hover:bg-zinc-900 hover:text-white disabled:opacity-50'
 
@@ -68,6 +70,7 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
         <p role="alert" className="mt-2 text-sm text-red-700">
           {(order.error instanceof ApiError && order.error.status === 409 && order.error.detail) ||
             'Couldn’t confirm the order. Try again: you won’t get it twice.'}
+          <ErrorId error={order.error} />
         </p>
       )}
     </div>

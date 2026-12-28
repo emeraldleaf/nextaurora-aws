@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using NextAurora.Catalog;
 using NextAurora.Orders.Data;
 
 namespace NextAurora.Orders.Features;
 
-internal sealed class CancelOrderHandler(OrdersDbContext context, ICatalogStock stock)
+internal sealed partial class CancelOrderHandler(OrdersDbContext context, ICatalogStock stock, ILogger<CancelOrderHandler> logger)
 {
     /// <summary>
     /// Cancels the order and returns its stock in one transaction. Cancelling again changes nothing and
@@ -36,6 +37,10 @@ internal sealed class CancelOrderHandler(OrdersDbContext context, ICatalogStock 
         await stock.ReturnAsync(order.Lines.ToDictionary(l => l.ProductId, l => l.Quantity), transaction.GetDbTransaction(), ct);
         await context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        LogCancelled(id);
         return OrderDto.From(order);
     }
+
+    [LoggerMessage(LogLevel.Information, "Order cancelled: {OrderId}")]
+    private partial void LogCancelled(Guid orderId);
 }

@@ -227,14 +227,14 @@ it('says why the store refused, and does not ask again', async () => {
   server.use(
     http.put('/api/v1/orders/:id', () => {
       calls++
-      return HttpResponse.json({ detail: 'No longer available.' }, { status: 409 })
+      return HttpResponse.json({ detail: 'No longer available.' }, { status: 409, headers: { 'apigw-requestid': 'not-shown' } })
     }),
   )
   const user = show(signedIn)
 
   await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
 
-  expect(await screen.findByRole('alert')).toHaveTextContent('No longer available.')
+  expect(await screen.findByRole('alert')).toHaveTextContent(/^No longer available\.$/)
   expect(calls).toBe(1)
 })
 
@@ -253,6 +253,36 @@ it('takes no for an answer when it comes as a web page and not from the API', as
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm the order.')
   expect(calls).toBe(1)
+})
+
+it('gives the ID of a failed request, so that the owner can find it in the log', async () => {
+  const fail = (id: string) => () => new HttpResponse(null, { status: 503, headers: { 'apigw-requestid': id } })
+  server.use(
+    http.put('/api/v1/orders/:id', fail('order-failed')),
+    http.get('/api/v1/orders', () => HttpResponse.json([order])),
+    http.post('/api/v1/orders/o1/cancel', fail('cancel-failed')),
+  )
+  const user = show(
+    signedIn,
+    <>
+      <ProductBrowser />
+      <Orders />
+    </>,
+  )
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  expect(await screen.findByText('Error ID: order-failed')).toBeInTheDocument()
+
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+  expect(await screen.findByText('Error ID: cancel-failed')).toBeInTheDocument()
+})
+
+it('gives the ID when the orders cannot be loaded', async () => {
+  server.use(http.get('/api/v1/orders', () => new HttpResponse(null, { status: 503, headers: { 'apigw-requestid': 'list-failed' } })))
+  show(signedIn, <Orders />)
+
+  expect(await screen.findByText('Error ID: list-failed')).toBeInTheDocument()
 })
 
 it('forgets a customer whose token is refused', async () => {

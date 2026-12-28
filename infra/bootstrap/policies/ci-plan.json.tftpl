@@ -61,6 +61,12 @@
       "Resource": "arn:aws:cloudwatch:${region}:${account_id}:alarm:*"
     },
     {
+      "Sid": "ReadDashboard",
+      "Effect": "Allow",
+      "Action": "cloudwatch:GetDashboard",
+      "Resource": "arn:aws:cloudwatch::${account_id}:dashboard/nextaurora"
+    },
+    {
       "Sid": "ReadAlarmTopic",
       "Effect": "Allow",
       "Action": [

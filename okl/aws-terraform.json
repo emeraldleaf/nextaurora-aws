@@ -1318,6 +1318,133 @@
     "GDPR for a store with Cognito"
    ],
    "found_by": "CloudTrail event history of the live project, which has no trail (2026-12-27); https://docs.aws.amazon.com/awscloudtrail/latest/userguide/view-cloudtrail-events.html"
+  },
+  {
+   "key": "http_api_request_id_in_aspnet_logs",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,lambda,dotnet,observability",
+   "title": "Behind an HTTP API, make API Gateway's request ID the TraceIdentifier: PostMarshallRequestFeature runs before ASP.NET opens its log scope",
+   "body": "API Gateway already gives each request an ID, writes it to its access log ($context.requestId) and returns it as the apigw-requestid header. Amazon.Lambda.AspNetCoreServer uses Lambda's trace header or a random ID instead, so an error's ID is in no log the owner can search. HostingOptions.PostMarshallRequestFeature runs before ASP.NET creates the scope that puts RequestId on each line, so setting IHttpRequestIdentifierFeature.TraceIdentifier there fixes the scope, the log and the problem details at once. The JSON console writes scopes only with IncludeScopes: true. In a browser app, read the ID from the header and not from the body: only the header is there when the function crashed or ran out of time, and CloudFront passes it on.",
+   "symptom": "the traceId in a 500 answer is in none of the log lines, or the API's log and the function's log cannot be joined",
+   "fix": "AddAWSLambdaHosting(LambdaEventSource.HttpApi, o => o.PostMarshallRequestFeature = ...) sets TraceIdentifier from APIGatewayHttpApiV2ProxyRequest.RequestContext.RequestId; put HttpContext.TraceIdentifier in the problem details; set Logging:Console:FormatterOptions:IncludeScopes",
+   "aliases": [
+    "correlation ID",
+    "requestId",
+    "apigw-requestid",
+    "traceId in problem details"
+   ],
+   "triggers": [
+    "find the log of a failed request",
+    "correlation ID on Lambda",
+    "add observability to an ASP.NET Lambda"
+   ],
+   "found_by": "Source of Amazon.Lambda.AspNetCoreServer.Hosting 2.2.1, and a run of the API through its Lambda entry point against a local runtime (2026-12-27)"
+  },
+  {
+   "key": "efcore_logs_exceptions_before_your_handler",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,efcore,observability",
+   "title": "EF Core logs a failed query as an error before your exception handler does, and also when its own retry then succeeds",
+   "body": "With the default levels, one unreachable database gave five error lines for one request: three from Database.Connection, one from Query, one from ASP.NET's exception handler. A connection that breaks and is repaired by the retry also logs an error, although the customer got the answer. A panel or alarm that counts error lines then reports failures nobody had. The exception handler has the whole exception already, so EF Core's copies add nothing. The retry itself is logged by Microsoft.EntityFrameworkCore.Infrastructure at Information, and is worth keeping.",
+   "symptom": "each failure appears several times in the log, or errors appear for requests that succeeded",
+   "fix": "set Microsoft.EntityFrameworkCore to None and Microsoft.EntityFrameworkCore.Infrastructure to Information in production, and keep Database.Command at Information in development to see the SQL",
+   "aliases": [
+    "duplicate exception logs",
+    "EF Core logging",
+    "log and rethrow"
+   ],
+   "triggers": [
+    "set log levels for EF Core",
+    "build a panel of latest errors",
+    "alert on logged exceptions"
+   ],
+   "found_by": "Test that expects one error line for one failed request, and two copies of one real failure in the live log (2026-12-27)"
+  },
+  {
+   "key": "cloudwatch_dashboard_ci_permissions",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,terraform,iam,observability",
+   "title": "aws_cloudwatch_dashboard needs GetDashboard to plan and PutDashboard and DeleteDashboards to apply, on an ARN without a region",
+   "body": "Terraform's AWS provider 6.75 makes exactly these three calls for a dashboard, and none for tags. Dashboards are global, so the ARN has an empty region: arn:aws:cloudwatch::ACCOUNT:dashboard/NAME. A policy that copies the alarm's ARN, with its region, allows nothing.",
+   "symptom": "AccessDenied on GetDashboard in terraform plan, although the policy names the dashboard",
+   "fix": "allow the read in the plan role and the two writes in the apply role, on arn:aws:cloudwatch::${account_id}:dashboard/NAME",
+   "aliases": [
+    "dashboard ARN",
+    "PutDashboard AccessDenied"
+   ],
+   "triggers": [
+    "add a CloudWatch dashboard with Terraform",
+    "least privilege for a CI role"
+   ],
+   "found_by": "Source of terraform-provider-aws 6.75.0, internal/service/cloudwatch/dashboard.go, and IAM Access Analyzer without findings (2026-12-27)"
+  },
+  {
+   "key": "logs_insights_names_the_exception",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,observability,cloudwatch",
+   "title": "A Logs Insights query can name the exception behind an alarm: parse the first line and the inner cause, and use display, not fields",
+   "body": "The .NET JSON console writes the exception and its stack trace into one Exception field. parse Exception /^(?<problem>[^\\n]+)/ takes its first line, and parse Exception /---> (?<cause>[^\\n]+)/ the inner one, which is usually the useful one because retries and EF Core wrap it. coalesce(cause, problem, Message) fills the gaps. Naming a parsed field again in a later fields command fails with 'Ephemeral field is already defined', and display works. A function that times out or crashes writes no exception, so also match record.status of platform.report. As a dashboard panel this needs no custom metric, metric filter or extra permission.",
+   "symptom": "an alarm email that says how many requests failed, but not why",
+   "fix": "a log panel of the latest errors on the dashboard, and a link to the dashboard in the alarm's description, which AWS puts in the email",
+   "aliases": [
+    "latest errors panel",
+    "alert on exceptions",
+    "Ephemeral field is already defined"
+   ],
+   "triggers": [
+    "build a CloudWatch dashboard",
+    "find out which exception set off an alarm"
+   ],
+   "found_by": "Queries run against the live log group, which held two real kinds of failure (2026-12-27)"
+  },
+  {
+   "key": "tf_conditional_list_of_different_objects",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform",
+   "title": "Switch a list of differently shaped objects on or off with a filter, not with condition ? [] : [...]",
+   "body": "Both sides of a conditional must have the same type, and a tuple of objects with different attributes is not the type of an empty one. Terraform refuses it with 'Inconsistent conditional result types'. A for expression with an if keeps each object as it is, and concat joins the results.",
+   "symptom": "Inconsistent conditional result types: the 'true' tuple has length 0, but the 'false' tuple has length 4",
+   "fix": "concat(local.always, [for item in local.sometimes : item if var.enabled])",
+   "aliases": [
+    "dashboard widgets",
+    "optional list items"
+   ],
+   "triggers": [
+    "build a JSON document with optional parts in Terraform",
+    "optional dashboard widgets"
+   ],
+   "found_by": "terraform validate 1.17.3 on the dashboard module (2026-12-27)"
+  },
+  {
+   "key": "lambda_tracing_choices_2026",
+   "type": "Decision",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,lambda,observability,tracing",
+   "title": "No tracing for one function and one database: join the logs by request ID, and add OpenTelemetry with the second service",
+   "body": "HTTP APIs do not support X-Ray, so a trace starts at the function. Lambda's active tracing alone adds a permission and shows the start-up and the run, but no SQL. Seeing the SQL takes an OpenTelemetry SDK, and the X-Ray SDKs and daemon only get security fixes since February 25, 2026, so do not start with those. From private subnets without NAT, the app can only reach X-Ray through an interface endpoint, which is billed by the hour. For a trace view during development, a local viewer that accepts OTLP needs none of this.",
+   "symptom": "a plan that adds the X-Ray SDK to a new .NET function, or tracing to a single function because it is on a checklist",
+   "fix": "one request ID in every log first; when a second service or a queue arrives, OpenTelemetry over OTLP",
+   "aliases": [
+    "X-Ray",
+    "distributed tracing",
+    "ADOT"
+   ],
+   "triggers": [
+    "add tracing to a Lambda function",
+    "should we use X-Ray"
+   ],
+   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-services-lambda.html and https://aws.amazon.com/blogs/mt/using-vpc-endpoints-for-aws-x-ray/ (read 2026-12-27)"
   }
  ],
  "edges": []

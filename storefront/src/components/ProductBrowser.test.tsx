@@ -62,11 +62,12 @@ it('says so when there are no products', async () => {
   expect(await screen.findByText('No products yet.')).toBeInTheDocument()
 })
 
-it('hides the details when the API fails', async () => {
-  server.use(http.get('/api/v1/products', () => HttpResponse.json({ title: 'secret detail' }, { status: 500 })))
+it('hides the details when the API fails, and shows the ID that finds them', async () => {
+  const headers = { 'apigw-requestid': 'JEgLqipKiYcEMLQ=' }
+  server.use(http.get('/api/v1/products', () => HttpResponse.json({ title: 'secret detail' }, { status: 500, headers })))
   renderBrowser()
 
-  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load products")
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't load products.*Error ID: JEgLqipKiYcEMLQ=/)
   expect(screen.queryByText(/secret detail/)).not.toBeInTheDocument()
 })
 

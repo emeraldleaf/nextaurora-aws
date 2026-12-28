@@ -6,6 +6,8 @@ import { cancelOrder, isWorthRepeating, ordersKey, type Order } from '@/api/orde
 import { productsKey } from '@/api/products'
 import type { SignedInCustomer } from '@/customer/customer'
 
+import { ErrorId } from './ErrorId'
+
 export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: Order; customer: SignedInCustomer; describedBy: string }>) {
   const queryClient = useQueryClient()
   const [isAsking, setIsAsking] = useState(false)
@@ -52,6 +54,7 @@ export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: 
       {cancel.isError && (
         <p role="alert" className="mt-2 text-red-700">
           Couldn’t confirm that the order was cancelled. You can safely try again.
+          <ErrorId error={cancel.error} />
         </p>
       )}
     </div>

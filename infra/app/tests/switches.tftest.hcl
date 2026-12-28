@@ -21,6 +21,11 @@ run "everything_off" {
   }
 
   assert {
+    condition     = length(jsondecode(module.dashboard.body).widgets) == 4
+    error_message = "The dashboard shows a database or an alarm that does not exist."
+  }
+
+  assert {
     condition     = keys(local.api_routes) == ["GET /health"]
     error_message = "Only /health works without a database."
   }
@@ -89,8 +94,8 @@ run "alarm_on" {
   }
 
   assert {
-    condition     = length(module.alarm) == 1
-    error_message = "An address was given, but there is no alarm."
+    condition     = length(module.alarm) == 1 && length(module.alarm[0].arns) == 1
+    error_message = "An address was given, but there is no alarm, or one for a database that does not exist."
   }
 }
 

@@ -157,13 +157,26 @@ module "storefront" {
   login_url   = module.sign_in.login_url
 }
 
-# Emails the owner when the API fails. Off until an address is given.
+# Emails the owner when the API fails or the database runs out of space. Off until an address is given.
 module "alarm" {
   source = "./modules/alarm"
   # Only whether an address was given is made public here, not the address.
   count = nonsensitive(var.alarm_email != "") ? 1 : 0
 
-  name   = "nextaurora"
-  api_id = module.http_api.id
-  email  = var.alarm_email
+  name                = "nextaurora"
+  api_id              = module.http_api.id
+  database_identifier = one(module.database[*].identifier)
+  dashboard_url       = module.dashboard.url
+  email               = var.alarm_email
+}
+
+# One page with everything there is to see about the running store. It is free, so it has no switch.
+module "dashboard" {
+  source = "./modules/dashboard"
+
+  name                = "nextaurora"
+  api_id              = module.http_api.id
+  function_log_group  = module.api_function.log_group
+  database_identifier = one(module.database[*].identifier)
+  alarm_arns          = flatten(module.alarm[*].arns)
 }

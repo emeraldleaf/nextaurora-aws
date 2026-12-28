@@ -26,6 +26,7 @@ However many copies of the app run at once, the last item is sold once.
 | Can it oversell? | No. 32 orders sent at once to two copies of the app, for the last 12 items, sold exactly 12 | [Signing in and ordering](#signing-in-and-ordering) |
 | What if a click is sent twice? | The same order sent 40 times at once was placed once, and 40 cancellations returned the stock once | [The picture](docs/order-once.excalidraw.svg) |
 | Who can deploy? | Only `main`, after its checks pass. No AWS keys are stored, and a pull request can only read AWS | [Security](#security) |
+| How do you find out what broke? | An email arrives, and its link opens a page that names the exception. One ID follows a request through every log | [When something goes wrong](docs/operations.md) |
 | Is it one big ball of code? | No. Tests stop the build when a module reaches past another one's front door | [The code](#how-the-code-is-organized) |
 | What does it cost? | About $29 a month with the database on. One setting turns that off | [The database](#turn-the-database-on) |
 | Why not microservices? | One team and one database do not need them. [NextAurora](https://github.com/emeraldleaf/NextAurora) runs the same store as five services, to compare | [The modules](docs/modular-monolith.excalidraw.svg) |
@@ -176,11 +177,13 @@ flowchart LR
     alarm --> topic[SNS topic] --> email([Email])
 ```
 
-API Gateway does the counting, so the alarm also covers failures the code never sees, such as a function that crashes or runs out of time.
+API Gateway does the counting, so the alarm also covers failures the code never sees, such as a function that crashes or runs out of time. A second alarm watches the database's disk.
+
+The email links to a dashboard with requests, errors, speed, cold starts, orders and the database on one page. Its **Latest errors** names the exception and the request's ID, which is the same in every log and next to the error on the customer's screen. [When something goes wrong](docs/operations.md) goes from the email to the line of code, and explains why there are so few `try` and `catch` blocks.
 
 ### The Terraform
 
-![The Terraform. The bootstrap folder, applied by hand, holds the state bucket, GitHub sign-in, two CI roles and the permissions boundary. The app folder, applied by GitHub Actions, connects seven modules: storefront, sign_in, http_api, lambda_function, database, network and alarm. The database and network exist only with database_enabled, and the alarm only with alarm_email.](docs/terraform.excalidraw.svg)
+![The Terraform. The bootstrap folder, applied by hand, holds the state bucket, GitHub sign-in, two CI roles and the permissions boundary. The app folder, applied by GitHub Actions, connects eight modules: storefront, sign_in, http_api, lambda_function, database, network, dashboard and alarm. The database and network exist only with database_enabled, and the alarm only with alarm_email.](docs/terraform.excalidraw.svg)
 
 There are two folders because a deployment must not be able to change its own permissions. `infra/bootstrap` decides what GitHub Actions may do, so only a person applies it. [IAM policies](#iam-policies) has the details.
 
@@ -194,7 +197,7 @@ There are two folders because a deployment must not be able to change its own pe
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
 | `storefront` | The store's pages: React and TypeScript, with their own tests. [Its README](storefront/README.md) explains how a click becomes an order, and why the code is the way it is |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
-| `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, customer accounts in Cognito, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
+| `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, customer accounts in Cognito, a dashboard, and optional alarms. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
 
 ### Vertical slices
@@ -279,12 +282,13 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 
 | Kind | What it proves | Tests |
 | --- | --- | --- |
-| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything | 40 |
+| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything | 43 |
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
-| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, and a page that cannot be drawn | 57 |
-| Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 18 |
+| Logging | An exception is logged once, under the ID the customer sees, and the customer learns nothing else | 3 |
+| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, and the ID of a failed request | 59 |
+| Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 19 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
 
@@ -376,7 +380,8 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Customers do not know what is kept about them | The [Your data](https://d38yluonbynlm6.cloudfront.net/privacy) page says what, why and for how long. There is no cookie banner, because nothing tracks anyone |
 | A package turns out to have a known weakness | The .NET build stops, and a check every Monday finds it when nobody is building. GitHub alerts the owner about the store's packages |
 | A flood of requests | AWS blocks common network attacks at no charge. CloudFront answers most requests for pages from its own copies. API Gateway allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
-| Failures nobody notices | An alarm sends an email after any 5xx error |
+| Failures nobody notices | An alarm sends an email after any 5xx error, and before the database's disk is full |
+| An error message gives away how the app works | It holds the request's ID and nothing else. The details are in the log, which does not say who the customer is |
 
 Left out on purpose, and when to add it:
 
@@ -473,7 +478,7 @@ After that, work in pull requests: opening one runs the tests and `terraform pla
 
 2. After the next deployment, click the link in the email from AWS. No alarm reaches you until you do.
 
-You then get an email when the API returns a 5xx error, at most one until a five-minute period passes without errors. Without the secret there is no alarm.
+You then get an email when the API returns a 5xx error, at most one until a five-minute period passes without errors, and one when the database runs low on disk. [When something goes wrong](docs/operations.md) says what to do then. Without the secret there is no alarm.
 
 ## Help a customer who lost their phone
 

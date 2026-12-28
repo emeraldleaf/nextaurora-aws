@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using AwesomeAssertions;
 using NextAurora.Catalog.Features;
 using Xunit;
@@ -46,6 +47,20 @@ public sealed class ProductEndpointTests(StoreFixture store) : IClassFixture<Sto
     public async Task A_page_number_that_would_overflow_returns_nothing()
     {
         (await GetAsync($"{Products}?page={int.MaxValue}&pageSize=100")).Should().BeEmpty();
+    }
+
+    // By default, .NET throws on a developer's machine where it answers 400 on AWS.
+    [Theory]
+    [InlineData("Testing")]
+    [InlineData("Development")]
+    public async Task A_request_that_cannot_be_read_is_the_callers_mistake_everywhere(string environment)
+    {
+        await using var api = new ApiFactory(store.ConnectionString, environment);
+        using var client = api.CreateClient();
+        using var broken = new StringContent("{nope", Encoding.UTF8, "application/json");
+
+        (await client.GetAsync(new Uri($"{Products}?page=abc", UriKind.Relative))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.PutAsync(new Uri($"/api/v1/orders/{Guid.NewGuid()}", UriKind.Relative), broken)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]

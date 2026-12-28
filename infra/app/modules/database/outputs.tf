@@ -7,3 +7,8 @@ output "host" {
   description = "Host name to connect to. The database's certificate is issued for this name."
   value       = aws_db_instance.this.address
 }
+
+output "identifier" {
+  description = "The database's name in AWS. Its metrics are filed under this."
+  value       = aws_db_instance.this.identifier
+}

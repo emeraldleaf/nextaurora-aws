@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { maxSearchLength, productsQuery } from '@/api/products'
 
+import { ErrorId } from './ErrorId'
 import { ProductGrid } from './ProductGrid'
 import { useSettled } from './useSettled'
 
@@ -13,7 +14,7 @@ export function ProductBrowser() {
   const search = useSettled(input.trim(), 300)
   const {
     data: products,
-    isError,
+    error,
     isPlaceholderData,
   } = useQuery({ ...productsQuery(search), placeholderData: keepPreviousData })
   // The previous products stay on screen while a new search runs. An empty previous result must not:
@@ -37,9 +38,10 @@ export function ProductBrowser() {
         />
       </div>
 
-      {isError ? (
+      {error ? (
         <p role="alert" className="text-red-700">
           Couldn&apos;t load products. Please try again in a minute.
+          <ErrorId error={error} />
         </p>
       ) : isWaiting ? (
         <p role="status" className="text-zinc-600">

@@ -26,3 +26,8 @@ output "migrate_function" {
   description = "The function the deployment invokes to update the database. Empty while the database is off."
   value       = var.database_enabled ? module.migrate_function[0].function_name : ""
 }
+
+output "dashboard_url" {
+  description = "Requests, errors, speed, orders and the database on one page. It needs a sign-in to AWS."
+  value       = module.dashboard.url
+}

@@ -24,8 +24,8 @@ const kept: { what: string; why: ReactNode; until: string }[] = [
     until: '90 days',
   },
   {
-    what: 'Requests to the store',
-    why: 'To find out why something failed. There is no IP address or email address in them.',
+    what: 'Requests to the store, and which orders were placed or cancelled',
+    why: 'To find out why something failed. There is no IP address, email address or customer ID in them.',
     until: '14 days',
   },
 ]

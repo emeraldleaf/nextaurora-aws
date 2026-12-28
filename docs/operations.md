@@ -1,0 +1,96 @@
+# When something goes wrong
+
+An email from the alarm says that something failed. This page gets you from that email to the line of code, without searching through logs.
+
+## An alarm email arrived
+
+1. Open the link to the dashboard in the email, and sign in to AWS. `terraform output dashboard_url` in `infra/app` prints it too.
+2. Look at **Latest errors**. Each row says which exception it was, for which address, and the ID of the request. A function that ran out of time leaves only `Lambda: timeout`, and [the second query](#requests-that-failed-without-an-exception) finds its request.
+3. Copy the `requestId` and look up [everything about that request](#follow-one-request). The stack trace names the file and the line.
+
+| Alarm | What it means | What to do |
+| --- | --- | --- |
+| `nextaurora-server-errors` | At least one request got a 5xx answer in the last five minutes | The steps above. If **Latest errors** is empty, the request never reached the code, and the second query finds it |
+| `nextaurora-database-storage` | The database has less than 2 GB of disk left, of 20 | Raise `allocated_storage` in `infra/app/modules/database`. The store stays open meanwhile, but the disk can never be made smaller again. Then find out what grew |
+
+After a bad deployment, the quickest repair is a pull request that reverts it. The next deployment puts the old code back.
+
+## Follow one request
+
+API Gateway gives every request an ID, and everything uses that same one:
+
+| Where | Name |
+| --- | --- |
+| The answer, also when it worked | The `apigw-requestid` header, in the browser's Network tab |
+| The store, when something failed on our side | `Error ID`, under the message |
+| The API's own error answer | `requestId` |
+| API Gateway's log, `/aws/apigateway/nextaurora` | `requestId` |
+| The app's log, `/aws/lambda/nextaurora-api` | `Scopes.0.RequestId`, on every line written during the request |
+
+So a customer can send you the ID from their screen, and it leads to everything there is. In the CloudWatch console, open **Logs Insights**, choose both log groups, set the time, and run:
+
+```
+fields @timestamp, @log, status, latencyMs, LogLevel, Message, Exception
+| filter requestId = "PUT-THE-ID-HERE" or Scopes.0.RequestId = "PUT-THE-ID-HERE"
+| sort @timestamp
+```
+
+## What is in the log
+
+Each line is JSON, with a field of its own for every value, so a query can filter and count without reading text.
+
+| Line | When |
+| --- | --- |
+| `Order placed: {OrderId} for {Total} {Currency}` | The order is saved |
+| `Order repeated: {OrderId} was already placed, so nothing changed` | A second click, or a retry after a lost answer |
+| `Order refused: {OrderId} because: {Reason}` | Sold out, over the limit, or an ID that was used before. A normal answer, so no alarm |
+| `Order cancelled: {OrderId}` | The stock is back |
+| `An unhandled exception has occurred…`, with the exception and its stack trace | The caller got a 500, and the alarm goes off |
+| `A transient exception occurred during execution. The operation will be retried…` | The connection to the database broke, and the app tries again. The customer notices nothing |
+
+The log never says who the customer is. It is kept for 14 days.
+
+The database is the record of orders, and the log is not. When the connection breaks right after an order is saved, the second try finds it there and logs `Order repeated`, without an `Order placed` before it. A cancellation then logs nothing.
+
+SQL is not in it, because it was most of the log and answered few questions. On your own machine, the Debug Console [shows every query](debugging.md).
+
+### Requests that failed without an exception
+
+In the log group `/aws/apigateway/nextaurora`:
+
+```
+filter status >= 500
+| display @timestamp, requestId, route, status, functionLatencyMs, error, functionError
+| sort @timestamp desc
+```
+
+A `functionLatencyMs` near 10,000 means that the function ran out of time.
+
+### All lines about one order
+
+In the log group `/aws/lambda/nextaurora-api`:
+
+```
+filter Message like "PUT-THE-ORDER-ID-HERE" or Scopes.0.RequestPath like "PUT-THE-ORDER-ID-HERE"
+| display @timestamp, Message, Exception, Scopes.0.RequestId
+| sort @timestamp
+```
+
+## Where errors are handled
+
+There are few `try` and `catch` blocks in this code, and that is on purpose. One place catches everything that nobody expected: `UseExceptionHandler` in [Program.cs](../src/NextAurora.Api/Program.cs). It logs the exception once, answers 500 with nothing but the request's ID, and that answer sets off the alarm. A `catch` that only logs and throws again would write the same error twice, and one that logs and carries on would hide it.
+
+| What happens | Who deals with it |
+| --- | --- |
+| Something a customer can do, such as ordering what is sold out | No exception. The handler returns the reason, and the caller gets a 4xx |
+| Something the code can repair, such as a broken connection, or two requests with one new order ID | It is caught right there, and tried again or answered |
+| Anything else is a bug or an outage | The one handler: log, 500, alarm |
+| The function crashes or runs out of time, so that no code of ours can run | API Gateway counts the 5xx, so the alarm still goes off |
+
+## Not here
+
+| Not here | Why not | When |
+| --- | --- | --- |
+| Errors in the customer's browser | They stay in that browser. The page shows a message, and nobody hears about it | Before the first real customer |
+| Traces, which draw one request as a timeline | One function calls one database, so the log already says where the time went | With a second service, or a queue |
+| Serilog, or a paid logging service | .NET writes this log itself, and Lambda sends it to CloudWatch | When logs have to go somewhere else |
