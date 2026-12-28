@@ -88,6 +88,11 @@ jobs:
       # The tests use made-up providers, so they create nothing.
       - run: terraform -chdir=bootstrap test
       - run: terraform -chdir=app test
+      # What everybody runs after cloning. It stops at the first lesson okl refuses, and nobody would notice
+      # that the rest are missing. It is here because it needs Terraform, set up as above.
+      - run: pipx install observed-knowledge-ledger==0.26.0
+      - run: ./okl/setup.sh
+        working-directory: .
 
   plan:
     needs: [build, infra]

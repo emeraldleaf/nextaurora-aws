@@ -538,7 +538,7 @@ Each clone has its own lesson store, so run this once after cloning. It needs Te
 
 It also ties five lessons to the files they are about, each with a check that must pass. When one of those files changes, a push stops until you run `okl reverify --yes` and the checks pass again. CI runs the same checks for everyone.
 
-Edit lessons in the files under `okl/` and run it again, rather than changing the store.
+Edit lessons in the files under `okl/` and run it again, rather than changing the store. Use only tags that okl knows, because it stops at the first other one. CI runs this script on a fresh clone too, so a lesson that does not load fails the build.
 
 ## Tear down
 

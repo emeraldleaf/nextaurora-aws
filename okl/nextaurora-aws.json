@@ -151,7 +151,7 @@
    "type": "Decision",
    "scope": "repo:nextaurora-aws",
    "repo": "nextaurora-aws",
-   "tags": "dotnet,security,ci",
+   "tags": "dotnet,security",
    "title": "Dependabot alerts cover the store's npm packages; NuGet's own audit in the build covers the .NET ones",
    "body": "why: package versions are in Directory.Packages.props, and GitHub's dependency graph listed all 12 NuGet packages from the project files with the version '>= 0', and none of the packages they bring along. An alert needs a version to match, so do not count on one for .NET. The npm packages come from package-lock.json with exact versions. NuGet's audit covers the gap whenever something builds: in .NET 10 it is on by default, looks at indirect packages too, and TreatWarningsAsErrors turns its warning into an error. Newtonsoft.Json 12.0.1 as a trial stopped the restore with NU1903. It says nothing between builds, so .github/workflows/packages.yml runs a restore every Monday. GitHub switches off scheduled workflows in a public repository after 60 days without activity.",
    "aliases": [
@@ -172,7 +172,7 @@
    "type": "Decision",
    "scope": "repo:nextaurora-aws",
    "repo": "nextaurora-aws",
-   "tags": "dotnet,security,concurrency",
+   "tags": "dotnet,security",
    "title": "A customer can have 5 of each product in their open orders, counted after the product rows are locked",
    "body": "why: there are no payments, so one customer could reserve all the stock and make a product look sold out (OWASP API6, unrestricted access to a sensitive business flow). A limit per order does not help when orders are unlimited, so PlaceOrder adds up the customer's orders that are not cancelled. The count must come after ReserveAsync: its FOR UPDATE makes a second order for the same product wait, and under read committed the count then sees the first. Counting before it lets orders sent together all pass. The check for an earlier copy of the order stays before the limit, so a retry at the limit still gets its order. Left open: several accounts. Payments and an expiry for unpaid orders are the real fix.",
    "aliases": [
