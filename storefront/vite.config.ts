@@ -18,5 +18,14 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    coverage: {
+      // Count every file. By default, only files that a test loads count, so one without any test does not show up.
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/**/*.test.*', 'src/test/**'],
+      reporter: ['text'],
+      // "npm test" fails below these, so new code needs tests. They say that a line ran, not that a test
+      // would notice a mistake in it, so there is no reward for 100.
+      thresholds: { lines: 95, branches: 90 },
+    },
   },
 })

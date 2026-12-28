@@ -37,6 +37,7 @@ function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
   const isRefused = error instanceof ApiError && error.status === 401
   const { forget } = customer
 
+  // An Effect, because no click leads here: the list loads by itself, and its answer signs the customer out.
   useEffect(() => {
     if (isRefused) forget()
   }, [isRefused, forget])

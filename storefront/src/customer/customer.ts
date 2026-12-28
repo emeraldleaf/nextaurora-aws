@@ -15,6 +15,8 @@ export type Customer =
   | { status: 'signedOut'; failed: boolean; signIn: () => void }
   | SignedInCustomer
 
+// A context, because the header, the products and the orders all need it, and passing it down through every
+// component in between would only be noise.
 export const CustomerContext = createContext<Customer>({ status: 'unavailable' })
 
 export function useCustomer() {

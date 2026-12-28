@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'wouter'
 
 import { ApiError } from '@/api/client'
-import { hasUnansweredOrder, isWorthRepeating, orderIdFor, orderOne } from '@/api/orders'
-import type { Product } from '@/api/products'
+import { hasUnansweredOrder, isWorthRepeating, orderIdFor, orderOne, ordersKey } from '@/api/orders'
+import { productsKey, type Product } from '@/api/products'
 import { useCustomer } from '@/customer/customer'
 
 const buttonStyle =
@@ -13,6 +13,7 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
   const customer = useCustomer()
   const queryClient = useQueryClient()
   const order = useMutation({
+    // The ID comes in from the click. Made here, every retry would get a new one, and be a new order.
     mutationFn: ({ getToken, id }: { getToken: () => Promise<string>; id: string }) => orderOne(getToken, product.id, id),
     retry: isWorthRepeating,
     onError: (error) => {
@@ -20,8 +21,8 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
     },
     onSettled: () => {
       // The stock has changed, or was not what the page showed.
-      void queryClient.invalidateQueries({ queryKey: ['products'] })
-      void queryClient.invalidateQueries({ queryKey: ['orders'] })
+      void queryClient.invalidateQueries({ queryKey: productsKey })
+      void queryClient.invalidateQueries({ queryKey: ordersKey })
     },
   })
 

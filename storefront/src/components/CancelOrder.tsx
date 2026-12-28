@@ -2,7 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { ApiError } from '@/api/client'
-import { cancelOrder, isWorthRepeating, type Order } from '@/api/orders'
+import { cancelOrder, isWorthRepeating, ordersKey, type Order } from '@/api/orders'
+import { productsKey } from '@/api/products'
 import type { SignedInCustomer } from '@/customer/customer'
 
 export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: Order; customer: SignedInCustomer; describedBy: string }>) {
@@ -16,8 +17,8 @@ export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: 
     },
     // Waits for the new list, so the buttons do not come back for a moment in between.
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['products'] })
-      return queryClient.invalidateQueries({ queryKey: ['orders'] })
+      void queryClient.invalidateQueries({ queryKey: productsKey })
+      return queryClient.invalidateQueries({ queryKey: ordersKey })
     },
   })
 

@@ -22,10 +22,12 @@ function openStore(path: string) {
   )
 }
 
-it('shows the products on the front page', () => {
-  server.use(http.get('/api/v1/products', () => HttpResponse.json([])))
+it('shows the products on the front page', async () => {
+  const lamp = { id: 'lamp', name: 'Lamp', description: '', price: 20, currency: 'USD', category: 'Home', sellerId: 's', stockQuantity: 3, isAvailable: true }
+  server.use(http.get('/api/v1/products', () => HttpResponse.json([lamp])))
   openStore('/')
 
+  expect(await screen.findByRole('heading', { name: 'Lamp' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: 'Products' })).toBeInTheDocument()
   expect(screen.getByText(/this is a demo.*no money changes hands/i)).toBeInTheDocument()
 })
@@ -33,6 +35,7 @@ it('shows the products on the front page', () => {
 it('tells everyone what it keeps about them, and how to have it deleted', async () => {
   server.use(http.get('/api/v1/products', () => HttpResponse.json([])))
   openStore('/')
+  await screen.findByText('No products yet.')
 
   const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
 

@@ -192,7 +192,7 @@ There are two folders because a deployment must not be able to change its own pe
 | `src/NextAurora.Catalog` | The Catalog module: products, search and stock, in its own database schema |
 | `src/NextAurora.Orders` | The Orders module: placing, cancelling and listing orders, in its own database schema |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
-| `storefront` | The store's pages: React and TypeScript, with their own tests |
+| `storefront` | The store's pages: React and TypeScript, with their own tests. [Its README](storefront/README.md) explains how a click becomes an order, and why the code is the way it is |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
 | `infra/app` | The API's function, role, and logs, API Gateway, the store's bucket and CloudFront, customer accounts in Cognito, and an optional alarm. When switched on, also the network, the database, and the migrate function. Applied by CI |
 | `okl` | Lessons and decisions for coding agents, loaded into [okl](https://github.com/emeraldleaf/okl) |
@@ -283,12 +283,12 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
-| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, and a reload | 50 |
+| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, and the start of the page | 56 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 18 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
 
-Measured on December 27, 2026, without the generated migrations, the tests run 89% of the app's lines and 91% of the store's. Every line of the handlers that place, cancel and list orders is covered. What is left is mostly code that needs AWS itself, such as the migrate function and the connection to RDS, and the start of the app. Each deployment runs that part for real.
+Measured on December 27, 2026, without the generated migrations, the tests run 89% of the app's lines and 99% of the store's. Every line of the handlers that place, cancel and list orders is covered. What is left is mostly code that needs AWS itself, such as the migrate function and the connection to RDS, and the start of the app. Each deployment runs that part for real. For the store, `npm test` fails below 95%, and counts files that have no test at all.
 
 ### How much it can take
 
@@ -521,7 +521,7 @@ Setting it back to `false` deletes the database and its data, including all orde
 
 ## Lessons for coding agents
 
-Each clone has its own lesson store, so run this once after cloning. It needs Terraform. It installs the hooks, loads the two lesson files, and retires starter lessons about tools this repo does not use.
+Each clone has its own lesson store, so run this once after cloning. It needs Terraform. It installs the hooks, loads the three lesson files and okl's own React lessons, and retires starter lessons about tools this repo does not use.
 
 ```bash
 ./okl/setup.sh

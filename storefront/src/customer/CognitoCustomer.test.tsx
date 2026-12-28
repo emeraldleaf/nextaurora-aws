@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { OidcClient, UserManager } from 'oidc-client-ts'
@@ -283,6 +283,26 @@ it('asks Cognito for the customer after a reload, without showing a page', async
   cleanup()
   openStore()
   expect(goTo).toHaveBeenCalledOnce()
+  expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
+})
+
+it('remembers which page a visitor signs in from', async () => {
+  window.history.replaceState(null, '', '/orders')
+  const goTo = reload()
+
+  await userEvent.setup().click(await within(screen.getByRole('navigation')).findByRole('button', { name: 'Sign in' }))
+
+  expect(goTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: '/orders' }))
+})
+
+it('lets the customer sign in when the page cannot get to Cognito after a reload', async () => {
+  await openOrders()
+  cleanup()
+  vi.spyOn(UserManager.prototype, 'signinRedirect').mockRejectedValue(new Error('No network'))
+
+  openStore()
+
+  // Without this, the page would say "Signing in…" for ever.
   expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
 })
 

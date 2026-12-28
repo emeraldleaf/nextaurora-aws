@@ -14,9 +14,11 @@ export interface Order {
 
 type GetToken = () => Promise<string>
 
+export const ordersKey = ['orders']
+
 export function ordersQuery(getToken: GetToken) {
   return queryOptions({
-    queryKey: ['orders'],
+    queryKey: ordersKey,
     queryFn: async ({ signal }) =>
       request<Order[]>('/api/v1/orders', { signal, headers: { Authorization: `Bearer ${await getToken()}` } }),
     retry: isWorthRepeating,

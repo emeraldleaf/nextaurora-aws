@@ -3,9 +3,14 @@
 # Run it from the repository root. Running it again is safe.
 set -euo pipefail
 
-okl init --repo nextaurora-aws --interests dotnet,method,security,messaging,terraform,aws
+okl init --repo nextaurora-aws --interests dotnet,react,method,security,messaging,terraform,aws
 okl seed okl/aws-terraform.json
 okl seed okl/nextaurora-aws.json
+okl seed okl/react.json
+
+# okl's own React lessons. okl adds them by itself only to a new store, so an older clone needs this.
+okl seed react-defects
+okl seed frontend-canon
 
 # Replaced: the policies are written now, and what matters is who approves a change to them.
 old=seed:nextaurora-aws:iam_policies_by_hand

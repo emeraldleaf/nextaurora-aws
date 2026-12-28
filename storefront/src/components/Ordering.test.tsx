@@ -238,6 +238,23 @@ it('says why the store refused, and does not ask again', async () => {
   expect(calls).toBe(1)
 })
 
+it('takes no for an answer when it comes as a web page and not from the API', async () => {
+  // As when a server in between refuses. Reading it as JSON fails, and must not look like a lost answer.
+  let calls = 0
+  server.use(
+    http.put('/api/v1/orders/:id', () => {
+      calls++
+      return HttpResponse.html('<h1>Forbidden</h1>', { status: 403 })
+    }),
+  )
+  const user = show(signedIn)
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm the order.')
+  expect(calls).toBe(1)
+})
+
 it('forgets a customer whose token is refused', async () => {
   server.use(http.get('/api/v1/orders', () => HttpResponse.json({ message: 'Unauthorized' }, { status: 401 })))
 

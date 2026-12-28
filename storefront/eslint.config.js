@@ -11,6 +11,13 @@ export default tseslint.config(
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
     plugins: { 'react-hooks': reactHooks },
-    rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' },
+    // React's own rules, all of them. They catch what still seems to work: an Effect that sets state it
+    // could have worked out, or a component that changes something while it is drawn. They were written
+    // for the React Compiler, and are just as useful without it.
+    rules: {
+      ...reactHooks.configs['recommended-latest'].rules,
+      // A missing dependency means a component that works with old values. React only warns about it.
+      'react-hooks/exhaustive-deps': 'error',
+    },
   },
 )

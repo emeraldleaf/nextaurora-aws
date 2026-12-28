@@ -14,6 +14,7 @@ export async function request<T>(path: string, init: RequestInit): Promise<T> {
   const response = await fetch(path, init)
   if (response.ok) return (await response.json()) as T
 
+  // Something between here and the API may have answered, with a page and not with JSON.
   const problem = (await response.json().catch(() => null)) as { detail?: string } | null
   throw new ApiError(response.status, problem?.detail)
 }

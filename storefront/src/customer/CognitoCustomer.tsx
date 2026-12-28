@@ -70,6 +70,8 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
     if (forgotten) returnToPage(forgotten)
   }, [forgotten])
 
+  // Every component that asks who the customer is draws again when this object changes, so make a new one
+  // only when something in it did.
   const customer = useMemo<Customer>(() => {
     const forget = () => {
       void auth.removeUser()

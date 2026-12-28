@@ -1,0 +1,116 @@
+{
+ "_comment": "React lessons learned in this store. Each was observed in a run, or read in the documentation it cites. okl's own React lessons are loaded next to them. Load with: okl seed okl/react.json",
+ "nodes": [
+  {
+   "key": "react_render_error_blanks_the_page",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "One error while drawing removes the whole page, unless an error boundary is above it",
+   "body": "why: React takes down everything under the root when a component throws while it is drawn and nothing catches it. One product with an empty currency made Intl.NumberFormat throw, and the header, the footer and all other products went with it: the root element was empty. An isError check from a query library does not help, because the request worked. An error in a click or in a promise does not do this.",
+   "symptom": "a white page, with a RangeError or TypeError from a component in the console",
+   "fix": "put one error boundary under the header, so that people can still move to another page, and test it with an answer that makes a component throw",
+   "aliases": [
+    "white screen",
+    "blank page",
+    "ErrorBoundary",
+    "componentDidCatch"
+   ],
+   "triggers": [
+    "add a page or a route",
+    "format a value that comes from the API",
+    "the page is blank"
+   ],
+   "found_by": "A test in this store with a product whose currency is empty, React 19.3 (2026-12-27)"
+  },
+  {
+   "key": "react_hooks_lint_all_rules",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "Turn on all recommended rules of eslint-plugin-react-hooks, also without the React Compiler",
+   "body": "why: version 7 has far more than rules-of-hooks and exhaustive-deps. Its other rules find state set in an Effect that could be worked out while drawing, refs read while drawing, and components that are not pure. React's documentation says they need no compiler. A config that names the two old rules by hand never gets the new ones, and says nothing about it. The preset only warns about exhaustive-deps, so set that one to error.",
+   "symptom": "an ESLint config that lists react-hooks/rules-of-hooks and react-hooks/exhaustive-deps by hand",
+   "fix": "spread reactHooks.configs['recommended-latest'].rules, then set exhaustive-deps to error",
+   "aliases": [
+    "set-state-in-effect",
+    "recommended-latest",
+    "react compiler lint"
+   ],
+   "triggers": [
+    "set up ESLint for React",
+    "upgrade eslint-plugin-react-hooks",
+    "review an Effect"
+   ],
+   "found_by": "https://react.dev/reference/eslint-plugin-react-hooks and eslint-plugin-react-hooks 7.0.0 in this store, where 2 of 17 rules were on (2026-12-27)"
+  },
+  {
+   "key": "vitest_coverage_hides_untested_files",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,method",
+   "title": "Vitest leaves files that no test loads out of the coverage, so name the files to count",
+   "body": "why: without coverage.include, the report only has files that were loaded during the run. A file without any test is missing from the list instead of showing 0%. This store showed 98.7% of its lines without the setting and 91% with it. The start of the app was the missing part, and nothing tested it. Coverage says that a line ran, and not that a test would notice a mistake in it: three of six deliberate mistakes in fully covered code passed at first.",
+   "symptom": "a coverage report without main.tsx, or a number that goes down when the first test for a file is written",
+   "fix": "set coverage.include to all source files, add a threshold below the current value, and check new tests by breaking the code on purpose",
+   "aliases": [
+    "coverage.include",
+    "coverage threshold",
+    "mutation testing by hand"
+   ],
+   "triggers": [
+    "measure test coverage",
+    "add a coverage threshold",
+    "report how much is tested"
+   ],
+   "found_by": "vitest 5.1.2 with @vitest/coverage-v8 in this store, with and without the setting (2026-12-27)"
+  },
+  {
+   "key": "msw_unhandled_request_can_pass",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,method",
+   "title": "MSW's error for an unexpected request does not fail the test when the code under test handles it",
+   "body": "why: the 'error' strategy makes the request fail like a broken network and prints a message. Code that catches errors, or a query library that keeps them, carries on, and the test passes. Counting the requests in the request:unhandled event and checking the count after each test does fail it. That also found a test that ended before its request was sent, so that the request arrived in a later test.",
+   "symptom": "'intercepted a request without a matching request handler' in the output of a run that passes",
+   "fix": "collect server.events 'request:unhandled', and expect none in afterEach; make each test wait for the answer it causes",
+   "aliases": [
+    "onUnhandledRequest",
+    "onUnhandledFrame",
+    "request leaks into the next test"
+   ],
+   "triggers": [
+    "set up MSW",
+    "mock the API in a test",
+    "a test passes alone and fails with the others"
+   ],
+   "found_by": "msw 3 in this store: an extra fetch with a catch passed all 56 tests, and storefront/src/test/setup.ts now fails it (2026-12-27)"
+  },
+  {
+   "key": "error_body_may_not_be_json",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react",
+   "title": "Reading an error answer as JSON can throw, and then a clear no looks like a lost answer",
+   "body": "why: a server between the browser and the API answers with its own web page. response.json() then throws a SyntaxError in place of the error with the status, and a retry rule that asks for the status sees an unknown error and sends the request again. For an order, that is three requests in place of one refusal.",
+   "symptom": "SyntaxError: Unexpected token '<' after a 403 or 502, or a refused request that is sent again",
+   "fix": "keep the status first, read the body with a fallback of null, and test with an HTML answer and a count of the requests",
+   "aliases": [
+    "Unexpected token <",
+    "Bad gateway page"
+   ],
+   "triggers": [
+    "write a fetch wrapper",
+    "decide which errors to retry",
+    "show the reason from the API"
+   ],
+   "found_by": "storefront/src/api/client.ts and Ordering.test.tsx, checked by removing the fallback (2026-12-27)"
+  }
+ ],
+ "edges": []
+}
