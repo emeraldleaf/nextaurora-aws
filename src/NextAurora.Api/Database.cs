@@ -7,7 +7,7 @@ namespace NextAurora.Api;
 
 /// <summary>
 /// The one database every module shares. On a developer's machine it comes from the
-/// "nextaurora" connection string. On AWS it comes from Database:Host and Database:SecretArn.
+/// "nextaurora" connection string. On AWS it comes from Database:Host, Database:SecretArn and Database:User.
 /// </summary>
 internal static class Database
 {
@@ -22,7 +22,7 @@ internal static class Database
         }));
 
         return services.AddSingleton(provider => configuration["Database:SecretArn"] is { Length: > 0 } secretArn
-            ? FromSecret(ForRds(configuration["Database:Host"]), secretArn, provider.GetRequiredService<IAmazonSecretsManager>())
+            ? FromSecret(ForRds(configuration["Database:Host"], configuration["Database:User"]), secretArn, provider.GetRequiredService<IAmazonSecretsManager>())
             : NpgsqlDataSource.Create(LimitStalls(configuration.GetConnectionString("nextaurora")
                 ?? throw new InvalidOperationException("Set ConnectionStrings:nextaurora, or Database:Host and Database:SecretArn."))));
     }
@@ -35,19 +35,38 @@ internal static class Database
         new NpgsqlDataSourceBuilder(LimitStalls(connectionString))
             .UsePasswordProvider(
                 _ => throw new NotSupportedException("Open database connections asynchronously."),
-                async (_, ct) =>
-                {
-                    var secret = await secrets.GetSecretValueAsync(new GetSecretValueRequest { SecretId = secretArn }, ct);
-                    using var json = JsonDocument.Parse(secret.SecretString);
-                    return json.RootElement.GetProperty("password").GetString()!;
-                })
+                async (_, ct) => await ReadPasswordAsync(secrets, secretArn, ct))
             .Build();
 
-    private static string ForRds(string? host) => LimitWaiting(new NpgsqlConnectionStringBuilder
+    private static async Task<string> ReadPasswordAsync(IAmazonSecretsManager secrets, string secret, CancellationToken ct = default)
+    {
+        // The name of the secret or its ARN. AWS takes either.
+        var answer = await secrets.GetSecretValueAsync(new GetSecretValueRequest { SecretId = secret }, ct);
+        using var json = JsonDocument.Parse(answer.SecretString);
+        return json.RootElement.GetProperty("password").GetString()!;
+    }
+
+    /// <summary>
+    /// Makes the password of a database user the one in the secret. The migrations create the API's user without
+    /// one, because Terraform makes the password and cannot reach the database itself.
+    /// </summary>
+    internal static async Task SetPasswordAsync(this NpgsqlDataSource database, string user, string secret, IAmazonSecretsManager secrets)
+    {
+        // PostgreSQL takes no parameters in ALTER ROLE. So it puts the quotes around both values itself.
+        await using var quote = database.CreateCommand("SELECT format('ALTER ROLE %I PASSWORD %L', $1, $2)");
+        quote.Parameters.Add(new() { Value = user });
+        quote.Parameters.Add(new() { Value = await ReadPasswordAsync(secrets, secret) });
+
+        await using var alter = database.CreateCommand((string)(await quote.ExecuteScalarAsync())!);
+        await alter.ExecuteNonQueryAsync();
+    }
+
+    private static string ForRds(string? host, string? user) => LimitWaiting(new NpgsqlConnectionStringBuilder
     {
         Host = host,
         Database = "nextaurora",
-        Username = "nextaurora",
+        // Without a setting, the owner of the tables. Only the migrations need to be that.
+        Username = user ?? "nextaurora",
 
         // Check that the server really is this database, against the certificates AWS publishes for RDS.
         SslMode = SslMode.VerifyFull,

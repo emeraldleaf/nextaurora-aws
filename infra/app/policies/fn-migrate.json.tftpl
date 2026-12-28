@@ -11,10 +11,13 @@
       "Resource": "${log_group_arn}:*"
     },
     {
-      "Sid": "ReadDatabasePassword",
+      "Sid": "ReadDatabasePasswords",
       "Effect": "Allow",
       "Action": "secretsmanager:GetSecretValue",
-      "Resource": "${db_secret_arn}"
+      "Resource": [
+        "${db_secret_arn}",
+        "${api_secret_arn}"
+      ]
     },
     {
       "Sid": "LetLambdaJoinTheNetwork",

@@ -15,7 +15,7 @@ public sealed class MigrationTests(StoreFixture store) : IClassFixture<StoreFixt
     [Fact]
     public async Task Migrations_are_not_held_to_the_time_limit_of_a_web_request()
     {
-        var connectionString = new NpgsqlConnectionStringBuilder(store.ConnectionString) { CommandTimeout = 4 }.ConnectionString;
+        var connectionString = new NpgsqlConnectionStringBuilder(store.OwnerConnectionString) { CommandTimeout = 4 }.ConnectionString;
         await using var dataSource = NpgsqlDataSource.Create(connectionString);
         var timeouts = new CommandTimeouts();
         await using var services = new ServiceCollection()

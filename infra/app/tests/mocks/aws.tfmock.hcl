@@ -59,6 +59,14 @@ mock_resource "aws_db_instance" {
   }
 }
 
+mock_resource "aws_secretsmanager_secret" {
+  defaults = { arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:mock-api" }
+}
+
+mock_resource "aws_secretsmanager_secret_version" {
+  defaults = { secret_arn = "arn:aws:secretsmanager:us-east-1:111122223333:secret:mock-api" }
+}
+
 mock_data "aws_iam_policy_document" {
   defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
 }

@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using Amazon.Lambda.Core;
 using Amazon.Lambda.Serialization.SystemTextJson;
+using Amazon.SecretsManager;
+using Npgsql;
 
 [assembly: LambdaSerializer(typeof(DefaultLambdaJsonSerializer))]
 
@@ -17,6 +19,13 @@ public static class MigrateFunction
     {
         await using var services = CreateServices();
         await services.MigrateModulesAsync();
+
+        // Every time, so that a new password in the secret reaches the database with the same deployment.
+        var secret = services.GetRequiredService<IConfiguration>()["Database:ApiSecret"]
+            ?? throw new InvalidOperationException("Set Database:ApiSecret.");
+        await services.GetRequiredService<NpgsqlDataSource>()
+            .SetPasswordAsync("nextaurora_api", secret, services.GetRequiredService<IAmazonSecretsManager>());
+
         return "Migrations applied.";
     }
 
@@ -31,6 +40,7 @@ public static class MigrateFunction
             .Build();
 
         return new ServiceCollection()
+            .AddSingleton<IConfiguration>(configuration)
             .AddLogging(logging => logging.AddConfiguration(configuration.GetSection("Logging")).AddConsole())
             .AddModules(configuration)
             .BuildServiceProvider();

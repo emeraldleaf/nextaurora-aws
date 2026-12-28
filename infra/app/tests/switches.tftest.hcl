@@ -21,7 +21,7 @@ run "everything_off" {
   }
 
   assert {
-    condition     = length(jsondecode(module.dashboard.body).widgets) == 5
+    condition     = length(jsondecode(module.dashboard.body).widgets) == 6
     error_message = "The dashboard shows a database or an alarm that does not exist."
   }
 
@@ -54,6 +54,12 @@ run "database_on" {
   assert {
     condition     = local.database_access.environment.Database__Host == "mock.us-east-1.rds.amazonaws.com" && length(local.database_access.vpc.subnet_ids) == 2
     error_message = "The functions cannot find or reach the database."
+  }
+
+  # Only the migrations set the password of the API's user. Without this they stop, and so does the deployment.
+  assert {
+    condition     = module.migrate_function[0].settings.environment["Database__ApiSecret"] == "nextaurora-api-database" && strcontains(module.migrate_function[0].settings.policy, module.database[0].api_secret_arn)
+    error_message = "The migrations cannot read the password for the API's own user."
   }
 
   assert {

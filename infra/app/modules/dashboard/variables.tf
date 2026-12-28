@@ -8,6 +8,11 @@ variable "api_id" {
   type        = string
 }
 
+variable "function_name" {
+  description = "The API's function."
+  type        = string
+}
+
 variable "function_log_group" {
   description = "Where the API's function writes its log."
   type        = string

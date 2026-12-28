@@ -20,9 +20,8 @@ public sealed class DatabaseSignInTests(StoreFixture store) : IClassFixture<Stor
     [Fact]
     public async Task A_new_connection_uses_the_password_as_it_is_now()
     {
-        await using var admin = NpgsqlDataSource.Create(store.ConnectionString);
         var user = $"rotating_{Guid.NewGuid():N}";
-        await ExecuteAsync(admin, $"CREATE ROLE {user} LOGIN PASSWORD 'first'");
+        await store.ExecuteAsOwnerAsync($"CREATE ROLE {user} LOGIN PASSWORD 'first'");
 
         try
         {
@@ -31,7 +30,7 @@ public sealed class DatabaseSignInTests(StoreFixture store) : IClassFixture<Stor
             await using var database = Database.FromSecret(connectionString.ConnectionString, SecretArn, secrets);
             await ExecuteAsync(database, "SELECT 1");
 
-            await ExecuteAsync(admin, $"ALTER ROLE {user} PASSWORD 'second'");
+            await store.ExecuteAsOwnerAsync($"ALTER ROLE {user} PASSWORD 'second'");
             var withTheOldPassword = async () => await ExecuteAsync(database, "SELECT 1");
             (await withTheOldPassword.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InvalidPassword);
 
@@ -40,7 +39,32 @@ public sealed class DatabaseSignInTests(StoreFixture store) : IClassFixture<Stor
         }
         finally
         {
-            await ExecuteAsync(admin, $"DROP ROLE {user}");
+            await store.ExecuteAsOwnerAsync($"DROP ROLE {user}");
+        }
+    }
+
+    // Terraform makes the password and cannot reach the database. The migrate function can.
+    [Fact]
+    public async Task A_deployment_gives_the_APIs_user_the_password_from_its_secret()
+    {
+        var user = $"new_{Guid.NewGuid():N}";
+        await store.ExecuteAsOwnerAsync($"CREATE ROLE {user} LOGIN");
+
+        try
+        {
+            using var secrets = new FakeSecrets { Password = "it's \\ \"quoted\"" };
+            await using var owner = NpgsqlDataSource.Create(store.OwnerConnectionString);
+
+            await owner.SetPasswordAsync(user, SecretArn, secrets);
+
+            var connectionString = new NpgsqlConnectionStringBuilder(store.ConnectionString) { Username = user, Password = null, Pooling = false };
+            await using var database = Database.FromSecret(connectionString.ConnectionString, SecretArn, secrets);
+            await using var command = database.CreateCommand("SELECT current_user::text");
+            (await command.ExecuteScalarAsync()).Should().Be(user);
+        }
+        finally
+        {
+            await store.ExecuteAsOwnerAsync($"DROP ROLE {user}");
         }
     }
 

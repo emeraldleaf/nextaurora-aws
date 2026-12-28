@@ -278,7 +278,7 @@ There is no separate environment for acceptance tests (UAT). It would double the
 
 - **Code moves up.** UAT is a second AWS project with its own state and its own CI roles, made from the same `infra/app`. `main` deploys there first. A person tries it and approves, and then the same package goes to the live project, not a new build.
 - **Data does not move down.** Every new database starts with the sample products, so an environment is refreshed by making it again. Customers' orders and accounts stay in the live project. If a problem can only be found with real data, a copy is restored inside the live project, names and customer IDs are replaced there, and only that result leaves it.
-- **Going back** means deploying the last good commit. That works only when the new tables still suit the old code, so a column is added in one release and an old one removed in a later one.
+- **Going back** means a pull request that undoes the change. A deployment stops when its commit is no longer the newest on `main`, so an old one cannot put old code back by accident. Going back works only when the new tables still suit the old code, so a column is added in one release and an old one removed in a later one.
 
 ## How it is tested
 
@@ -286,7 +286,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 
 | Kind | What it proves | Tests |
 | --- | --- | --- |
-| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a connection that dies or goes silent halfway, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything, a refusal that must not look like a failure | 51 |
+| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a connection that dies or goes silent halfway, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything, a refusal that must not look like a failure, a database user who can do nothing but what the API needs | 63 |
 | Unit | The product's own rules, and how much one page may hold, with no database | 11 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web, and only the exceptions are shared | 6 |
 | Health | The API starts and answers without a database | 1 |
@@ -296,7 +296,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 82 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 21 |
 
-Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
+Every pull request runs all of them, plus a security scan and, except for Dependabot's, a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
 
 Measured on December 27, 2026, without the generated migrations, the tests run 89% of the app's lines and 99% of the store's. Every line of the handlers that place, cancel and list orders is covered. What is left is mostly code that needs AWS itself, such as the migrate function and the connection to RDS, and the start of the app. Each deployment runs that part for real. For the store, `npm test` fails below 95%, and counts files that have no test at all.
 
@@ -305,7 +305,7 @@ Measured on December 27, 2026, without the generated migrations, the tests run 8
 | Limit | Value | What happens above it |
 | --- | --- | --- |
 | Requests to the API, for all customers together | 5 a second, after a burst of up to 10 | API Gateway may answer 429, and those requests never reach the app. AWS does not promise an exact cut-off. The store tries an order again with the same ID |
-| Copies of the function | 10 today, which is this AWS project's quota and not a limit of ours. A copy handles one request at a time | AWS refuses to start more, and the caller gets an error |
+| Copies of the function | 10 today, which is this AWS project's quota and not a limit of ours. A copy handles one request at a time | AWS turns the request away, and the caller gets a 503. [What that looks like](docs/operations.md#requests-that-were-turned-away) |
 | Database connections | 2 for each copy, so 20 with today's quota | With today's quota, there are never more copies than the database can serve. Once AWS raises it to 120 or more, set `api_max_concurrency` to 20. AWS refuses that any earlier |
 
 The first limit is low on purpose, to keep a flood of requests from costing money. It is a setting. At 30 milliseconds a request, ten copies could answer about 300 a second, but that is arithmetic: nobody has put a load on the live store to find out. What the tests do prove is that a crowd cannot make it wrong. Customers racing for the last item, repeated clicks and dead connections never sell an item twice.
@@ -344,7 +344,7 @@ dotnet test
 cd storefront && npm ci && npm test && npm run lint
 ```
 
-The .NET tests start their own PostgreSQL container and remove it afterwards, here and in CI, so they never touch your local data. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. It has to check passwords, which the local one above does not, because one test changes a password while the app is running. The tests create a separate database there and drop it afterwards. The store's tests need neither the API nor Docker.
+The .NET tests start their own PostgreSQL container and remove it afterwards, here and in CI, so they never touch your local data. To use a server you already have, set `NEXTAURORA_TEST_SERVER`, for example `Host=localhost;Username=postgres;Password=postgres`. It has to check passwords, which the local one above does not, because one test changes a password while the app is running. The tests create a separate database there and drop it afterwards. The user `nextaurora_api` stays, without a password. The store's tests need neither the API nor Docker.
 
 ## Check the infrastructure
 
@@ -371,10 +371,10 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Risk | What limits it |
 | --- | --- |
 | Someone steals an AWS key | There is none to steal. GitHub Actions signs in with a token that lasts an hour at most, and functions get short-lived credentials from AWS |
-| Bad code reaches AWS | A GitHub rule lets `main` accept only commits that passed the tests, the security scan and `terraform plan`. A pull request can only read AWS |
+| Bad code reaches AWS | A GitHub rule lets `main` accept only commits that passed the tests, the security scan and `terraform plan`. A pull request can only read AWS. Dependabot's get no plan until a person adds to them, because GitHub gives them no secrets |
 | A deployment gives itself more access | It cannot change its own roles, and every function role must carry a [permissions boundary](#iam-policies) |
 | Someone reaches the database | It has no public address, and its firewall only lets the functions in. Storage and connections are encrypted |
-| The database password leaks | AWS creates it and changes it every seven days. It is not in the code, the settings or Terraform's state |
+| A database password leaks | AWS makes up both, and neither is in the code, the settings or Terraform's state. The one that owns the tables changes every seven days. The one for the API's own user, who can read the store and place orders but not change a table, changes when somebody raises its version in `infra/app/modules/database` |
 | Someone changes the store's pages | Only `ci-apply` and the owner can write to their bucket, and only CloudFront can read it |
 | A script that does not belong runs in a page | The browser is told to run scripts from this site only, and never to show the store inside another one |
 | Requests that should not exist | API Gateway accepts HTTPS only, and only the listed routes. The app limits search length and page size |
@@ -384,7 +384,7 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
 | One customer takes all the stock | A customer can have 5 of each product at most, counting all orders they have not cancelled. The count happens while the product is locked, so many orders at once do not get around it. Somebody with several accounts still can, until there are payments |
 | Customers do not know what is kept about them | The [Your data](https://d38yluonbynlm6.cloudfront.net/privacy) page says what, why and for how long. There is no cookie banner, because the browser keeps nothing that needs one. What signed-in customers do is logged under a random ID for 14 days, to help them when something goes wrong. Timelines of requests are kept for 30 |
-| A package turns out to have a known weakness | The .NET build stops, and a check every Monday finds it when nobody is building. GitHub alerts the owner about the store's packages |
+| A package turns out to have a known weakness | The .NET build stops, and a check every Monday finds it when nobody is building. GitHub alerts the owner about the store's packages. Once a month, Dependabot opens pull requests with newer versions of the packages, the providers and the workflow actions |
 | A flood of requests | AWS blocks common network attacks at no charge. CloudFront answers most requests for pages from its own copies. API Gateway allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
 | Failures nobody notices | An alarm sends an email after any 5xx error, and before the database's disk is full |
 | An error message gives away how the app works | It holds the request's ID and nothing else. The details are in the log, which knows the customer only by a random ID |
@@ -404,7 +404,7 @@ Left out on purpose, and when to add it:
 
 Each role gets only what it needs, and every policy is a file you can read:
 
-- `ci-plan` can only read. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
+- `ci-plan` can only read, and no passwords. It may ask AWS to make up a random one, because Terraform does that in every plan and then throws it away. It covers what `infra/app` contains today, with the database and the alarm on or off. It has `lambda:ListTags` because AWS leaves a function's tags out, without an error, when that is missing, and every plan would then show changes that are not real.
 - `ci-apply` lists what a deployment changes. The role also gets the `ci-plan` policy, so the reads are written once. That one is attached as a policy of its own, `nextaurora-ci-reads`, because the two together are longer than the 10,240 characters AWS allows inside a role. AWS's policy checker says `apigateway:TagResource` does not exist, but creating the API's stage fails without it.
 - CloudFront and Cognito give their settings random IDs, so both roles name them by type and not by name. Only the function that sorts out page addresses is named. That is acceptable while this project has only one store. Neither role can list, read or change a single customer, but `ci-apply` can delete all of them at once, by deleting the user pool.
 - `fn-api` and `fn-migrate` are what each function may do. Sending traces to X-Ray is allowed on `*`, because AWS has no narrower choice. It can only add traces, and not read any.
@@ -417,8 +417,8 @@ A new kind of resource needs its read permissions in `ci-plan` and its write per
 | `infra/bootstrap/policies/ci-plan.json.tftpl` | `account_id`, `region`, `state_bucket` (ARN), `state_key` |
 | `infra/bootstrap/policies/ci-apply.json.tftpl` | Same as above, and `fn_boundary` (ARN) |
 | `infra/bootstrap/policies/fn-boundary.json.tftpl` | `account_id`, `region` |
-| `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` (null while the database is off), `tracing` |
-| `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`. Not deployed until the database is on, but the tests read it |
+| `infra/app/policies/fn-api.json.tftpl` | `log_group_arn`, `db_secret_arn` and `api_secret_arn` (both null while the database is off), `tracing` |
+| `infra/app/policies/fn-migrate.json.tftpl` | `log_group_arn`, `db_secret_arn`, `api_secret_arn`. Not deployed until the database is on, but the tests read it |
 
 Use them as `${state_bucket}` inside the JSON.
 

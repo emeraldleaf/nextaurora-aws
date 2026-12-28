@@ -10,7 +10,7 @@ An email from the alarm says that something failed. This page gets you from that
 
 | Alarm | What it means | What to do |
 | --- | --- | --- |
-| `nextaurora-server-errors` | At least one request got a 5xx answer in the last five minutes | The steps above. If **Latest errors** is empty for the time of the alarm, no exception was logged, and the second query finds the request |
+| `nextaurora-server-errors` | At least one request got a 5xx answer in the last five minutes | The steps above. If **Latest errors** is empty for the time of the alarm, no exception was logged. Look at **Copies at work, and requests turned away** next, and then at [the second query](#requests-that-failed-without-an-exception) |
 | `nextaurora-database-storage` | The database has less than 2 GB of disk left, of 20 | Raise `allocated_storage` in `infra/app/modules/database`. The store stays open meanwhile, but the disk can never be made smaller again. Then find out what grew |
 
 After a bad deployment, the quickest repair is a pull request that reverts it. The next deployment puts the old code back.
@@ -85,6 +85,12 @@ filter status >= 500
 ```
 
 A `functionLatencyMs` near 10,000 means that the function ran out of time.
+
+### Requests that were turned away
+
+`functionError` then says `The Lambda function is being throttled`, and **Turned away** on the dashboard is above zero for that time. One copy of the function handles one request at a time, and this AWS project may run 10 copies. A new copy needs one to three seconds to start. So about 20 requests in the same second, after a quiet time, are enough: they need more copies than there may be. No code of ours runs for the rest, and they get a 503.
+
+It passes by itself, and mostly nobody notices, because the store tries twice more. An order that is turned away all three times is not placed. The store says so, and trying again sends the same order ID, so nobody gets it twice. If it happens with real customers, ask AWS for a higher limit under **Service Quotas**, AWS Lambda, "Concurrent executions". It costs nothing. Then set `api_max_concurrency`, so that the copies do not use up the database's connections. [How much it can take](../README.md#how-much-it-can-take) has the numbers.
 
 ### All lines about one order
 

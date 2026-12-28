@@ -19,10 +19,15 @@ public sealed class StoreFixture : IAsyncLifetime
     private readonly string? _server = Environment.GetEnvironmentVariable("NEXTAURORA_TEST_SERVER");
     private readonly string _database = $"nextaurora_test_{Guid.NewGuid():N}";
     private PostgreSqlContainer? _container;
+    private ApiFactory? _owner;
     private ApiFactory? _factory;
 
     public HttpClient Client { get; private set; } = null!;
 
+    /// <summary>For the user that owns the tables, as the migrations have it on AWS.</summary>
+    public string OwnerConnectionString { get; private set; } = null!;
+
+    /// <summary>For a user that may do what the API may, and nothing else.</summary>
     public string ConnectionString { get; private set; } = null!;
 
     public async Task InitializeAsync()
@@ -31,33 +36,40 @@ public sealed class StoreFixture : IAsyncLifetime
         {
             _container = new PostgreSqlBuilder("postgres:18-alpine").Build();
             await _container.StartAsync();
-            ConnectionString = _container.GetConnectionString();
+            OwnerConnectionString = _container.GetConnectionString();
         }
         else
         {
             // MigrateAsync creates the database when it does not exist.
-            ConnectionString = new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
+            OwnerConnectionString = new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
         }
 
         // As on AWS, so that no test passes only because it may wait longer.
-        ConnectionString = Api.Database.LimitWaiting(ConnectionString);
+        OwnerConnectionString = Api.Database.LimitWaiting(OwnerConnectionString);
+        _owner = new ApiFactory(OwnerConnectionString);
+        await _owner.Services.MigrateModulesAsync();
 
+        // A user of its own with the API's rights. Two runs on one server would overwrite each other's password.
+        await ExecuteAsOwnerAsync($"CREATE ROLE {_database} LOGIN PASSWORD 'test' IN ROLE nextaurora_api");
+        ConnectionString = new NpgsqlConnectionStringBuilder(OwnerConnectionString) { Username = _database, Password = "test" }.ConnectionString;
         _factory = new ApiFactory(ConnectionString);
-        await _factory.Services.MigrateModulesAsync();
         Client = _factory.CreateClient();
     }
 
     public async Task DisposeAsync()
     {
-        if (_factory is not null)
+        if (_factory is not null) await _factory.DisposeAsync();
+
+        if (_owner is not null)
         {
             if (_server is not null)
             {
-                await using var scope = _factory.Services.CreateAsyncScope();
+                await ExecuteAsOwnerAsync($"DROP ROLE IF EXISTS {_database}");
+                await using var scope = _owner.Services.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Database.EnsureDeletedAsync();
             }
 
-            await _factory.DisposeAsync();
+            await _owner.DisposeAsync();
         }
 
         if (_container is not null)
@@ -73,7 +85,7 @@ public sealed class StoreFixture : IAsyncLifetime
 
     internal async Task<Product> AddProductAsync(string name, string category = "Test category", int stock = 10, string currency = "USD")
     {
-        await using var scope = _factory!.Services.CreateAsyncScope();
+        await using var scope = _owner!.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
 
         var parent = Category.Create(category, "");
@@ -85,17 +97,19 @@ public sealed class StoreFixture : IAsyncLifetime
 
     internal async Task<int> GetStockAsync(Guid productId)
     {
-        await using var scope = _factory!.Services.CreateAsyncScope();
+        await using var scope = _owner!.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<CatalogDbContext>().Products
             .Where(p => p.Id == productId).Select(p => p.StockQuantity).SingleAsync();
     }
 
     /// <summary>Ends every other connection to the test database, as a network does to idle ones.</summary>
-    internal async Task DropConnectionsAsync()
+    internal Task DropConnectionsAsync() => ExecuteAsOwnerAsync(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+
+    internal async Task ExecuteAsOwnerAsync(string sql)
     {
-        await using var admin = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(ConnectionString) { Pooling = false }.ConnectionString);
-        await using var command = admin.CreateCommand(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()");
+        await using var owner = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(OwnerConnectionString) { Pooling = false }.ConnectionString);
+        await using var command = owner.CreateCommand(sql);
         await command.ExecuteNonQueryAsync();
     }
 }

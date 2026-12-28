@@ -24,7 +24,7 @@ locals {
 
   api = [
     {
-      type = "metric", x = 0, y = 2, width = 12, height = 6
+      type = "metric", x = 0, y = 2, width = 8, height = 6
       properties = merge(local.graph, {
         title = "Requests, refused (4xx) and failed (5xx)"
         stat  = "Sum"
@@ -38,13 +38,27 @@ locals {
     {
       # Not the average: a few slow requests disappear in it. Half of all requests are faster than p50,
       # and 95 of 100 are faster than p95.
-      type = "metric", x = 12, y = 2, width = 12, height = 6
+      type = "metric", x = 8, y = 2, width = 8, height = 6
       properties = merge(local.graph, {
         title = "How long a request takes"
         yAxis = { left = { min = 0, label = "ms", showUnits = false } }
         metrics = [
           ["AWS/ApiGateway", "Latency", "ApiId", var.api_id, { stat = "p50", label = "p50" }],
           ["...", { stat = "p95", label = "p95" }],
+        ]
+      })
+    },
+    {
+      # Lambda makes one copy of the function for each request at the same time. When it may not make another,
+      # it turns the request away. No code of ours runs then, so the tables below, which read the app's log, say
+      # nothing about it.
+      type = "metric", x = 16, y = 2, width = 8, height = 6
+      properties = merge(local.graph, {
+        title = "Copies at work, and requests turned away"
+        yAxis = { left = { min = 0 } }
+        metrics = [
+          ["AWS/Lambda", "ConcurrentExecutions", "FunctionName", var.function_name, { stat = "Maximum", label = "Copies", color = "#1f77b4" }],
+          [".", "Throttles", ".", ".", { stat = "Sum", label = "Turned away", color = "#d62728" }],
         ]
       })
     },

@@ -62,7 +62,11 @@ module "api_function" {
   handler         = "NextAurora.Api"
   publish_dir     = local.publish_dir
   policy_template = "${path.root}/policies/fn-api.json.tftpl"
-  policy_values   = { db_secret_arn = one(module.database[*].secret_arn), tracing = var.tracing_enabled }
+  policy_values = {
+    db_secret_arn  = one(module.database[*].secret_arn)
+    api_secret_arn = one(module.database[*].api_secret_arn)
+    tracing        = var.tracing_enabled
+  }
 
   permissions_boundary_arn = local.function_boundary_arn
 
@@ -89,11 +93,17 @@ module "migrate_function" {
   handler         = "NextAurora.Api::NextAurora.Api.MigrateFunction::HandleAsync"
   publish_dir     = local.publish_dir
   policy_template = "${path.root}/policies/fn-migrate.json.tftpl"
-  policy_values   = { db_secret_arn = module.database[0].secret_arn }
+  policy_values = {
+    db_secret_arn  = module.database[0].secret_arn
+    api_secret_arn = module.database[0].api_secret_arn
+  }
 
   permissions_boundary_arn = local.function_boundary_arn
 
-  environment     = local.database_access.environment
+  # It signs in as the owner of the tables, and then sets the password of the API's own user. That secret goes
+  # in by name: the AWS provider overlooks a setting that is new and whose value it does not know yet, as an
+  # ARN is before the secret exists (hashicorp/terraform-provider-aws#34913).
+  environment     = merge(local.database_access.environment, { Database__ApiSecret = module.database[0].api_secret_name })
   vpc             = local.database_access.vpc
   timeout_seconds = 120
 }
@@ -181,6 +191,7 @@ module "dashboard" {
 
   name                = "nextaurora"
   api_id              = module.http_api.id
+  function_name       = module.api_function.function_name
   function_log_group  = module.api_function.log_group
   database_identifier = one(module.database[*].identifier)
   alarm_arns          = flatten(module.alarm[*].arns)

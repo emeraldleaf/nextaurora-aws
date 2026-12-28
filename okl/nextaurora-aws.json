@@ -172,6 +172,52 @@
    "found_by": "The repository's dependency graph export and a trial restore with Newtonsoft.Json 12.0.1 (2026-12-27)"
   },
   {
+   "key": "api_has_its_own_database_user",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,dotnet,security",
+   "title": "The API's database user may only do what the modules' requests need: a new query may need a grant",
+   "body": "why: the migrations run as the owner of the tables. The API is what strangers talk to, so nextaurora_api is made for it: a user that can read, insert orders, and update four columns. Each module grants its own part in a migration (LetTheApiIn). The tests sign in with the same rights, so a missing grant fails there as 42501 and not after a deployment. The role belongs to the server and not to a database, so both migrations create it if it is missing.",
+   "symptom": "42501: permission denied for table, or a request that needs a column nobody granted",
+   "fix": "add the grant to a new migration of the module that owns the table, as narrow as the request: a column for UPDATE, no DELETE. Add a statement to DatabaseAccessTests for what must stay forbidden",
+   "aliases": [
+    "nextaurora_api",
+    "42501",
+    "permission denied for table",
+    "GRANT"
+   ],
+   "triggers": [
+    "add a table or a column to a module",
+    "write to a table from a request",
+    "add an EF migration"
+   ],
+   "found_by": "a review of e538243, issue 39; DatabaseAccessTests (2026-12-28)"
+  },
+  {
+   "key": "deploy_only_the_newest_commit",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,method",
+   "title": "A deployment stops when its commit is no longer the newest on main; Dependabot pull requests get no plan",
+   "body": "why: GitHub runs one deployment at a time, but does not promise to start the waiting ones in the order of their commits, and an old run can be started again. Either would put older code over newer. So the first step of the apply job compares GITHUB_SHA with main. The group also needs queue: max: by default only one run can wait, and a new one cancels it, which could be the newest commit's. Going back is a pull request that reverts. Runs that Dependabot starts get no Actions secrets, and the plan needs two, so that job is skipped for them, and a skipped job counts as passed. To see a plan, merge main into the branch, or push an empty commit when there is nothing to merge: the run then belongs to a person.",
+   "symptom": "an older version is live although main is newer, or a Dependabot pull request that fails in plan with an empty account ID",
+   "fix": "keep the check as the first step of apply, and read the plan of a provider update before merging it",
+   "aliases": [
+    "concurrency group order",
+    "re-run an old deployment",
+    "dependabot[bot]",
+    "roll back a deployment"
+   ],
+   "triggers": [
+    "change the deploy workflow",
+    "merge a Dependabot pull request",
+    "roll back the store"
+   ],
+   "found_by": "https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax (concurrency) and https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions; issue 51 (2026-12-28)"
+  },
+  {
    "key": "limit_per_customer_after_the_lock",
    "type": "Decision",
    "scope": "repo:nextaurora-aws",

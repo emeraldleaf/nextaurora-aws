@@ -89,6 +89,16 @@
       ]
     },
     {
+      "Sid": "ReadAboutApiPassword",
+      "Effect": "Allow",
+      "Action": [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetResourcePolicy",
+        "secretsmanager:ListSecretVersionIds"
+      ],
+      "Resource": "arn:aws:secretsmanager:${region}:${account_id}:secret:nextaurora-api-database-*"
+    },
+    {
       "Sid": "ReadStoreBucket",
       "Effect": "Allow",
       "Action": [
@@ -158,6 +168,7 @@
         "ec2:DescribeVpcEndpoints",
         "ec2:DescribeVpcs",
         "logs:DescribeLogGroups",
+        "secretsmanager:GetRandomPassword",
         "sns:GetSubscriptionAttributes"
       ],
       "Resource": "*"

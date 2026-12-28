@@ -12,10 +12,13 @@
     },
 %{ if db_secret_arn != null ~}
     {
-      "Sid": "ReadDatabasePassword",
+      "Sid": "ReadDatabasePasswords",
       "Effect": "Allow",
       "Action": "secretsmanager:GetSecretValue",
-      "Resource": "${db_secret_arn}"
+      "Resource": [
+        "${db_secret_arn}",
+        "${api_secret_arn}"
+      ]
     },
 %{ endif ~}
 %{ if tobool(tracing) ~}

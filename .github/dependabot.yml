@@ -1,0 +1,49 @@
+# Every version in this repository is fixed, so nothing changes by itself. Dependabot looks for newer ones once
+# a month and opens one pull request for each group below. The checks run on it as on any other.
+#
+# Security fixes do not wait for this. GitHub reports those for npm, and the .NET build fails on them itself.
+#
+# Not covered, so still changed by hand: the versions of Terraform, tflint, checkov and okl in the workflows.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A bad release is usually found within days, so let others find it first.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      dotnet:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /storefront
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      store:
+        patterns: ["*"]
+
+  # The plan is what shows what a new provider would do. deploy.yml says how to get one.
+  - package-ecosystem: terraform
+    directories: ["/infra/app", "/infra/bootstrap"]
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      providers:
+        patterns: ["*"]

@@ -14,7 +14,10 @@
       "Sid": "ReadDatabasePasswords",
       "Effect": "Allow",
       "Action": "secretsmanager:GetSecretValue",
-      "Resource": "arn:aws:secretsmanager:${region}:${account_id}:secret:rds!db-*"
+      "Resource": [
+        "arn:aws:secretsmanager:${region}:${account_id}:secret:nextaurora-api-database-*",
+        "arn:aws:secretsmanager:${region}:${account_id}:secret:rds!db-*"
+      ]
     },
     {
       "Sid": "SendTraces",

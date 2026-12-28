@@ -96,8 +96,13 @@ jobs:
 
   plan:
     needs: [build, infra]
-    # GitHub gives pull requests from forks no OIDC token, so they stop after build.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # GitHub gives pull requests from forks no OIDC token, so they stop after build. Those from Dependabot get
+    # no secrets. To see the plan for one of them, merge main into its branch, or push an empty commit if it is
+    # up to date: then the run is yours.
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -138,10 +143,25 @@ jobs:
     concurrency:
       group: apply
       cancel-in-progress: false
+      # Without this, only one run can wait, and a new one cancels it. That could be the newest commit's.
+      queue: max
     defaults:
       run:
         working-directory: infra/app
     steps:
+      # GitHub does not promise to start waiting deployments in the order of their commits, and anybody who may
+      # can run an old one again. Either would put older code over newer.
+      - name: Stop if main has moved on
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::error::Nothing was deployed. This run is for $GITHUB_SHA, and main is at $newest, which has a run of its own. If that one did not finish, run it again."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

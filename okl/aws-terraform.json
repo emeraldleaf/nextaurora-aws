@@ -63,6 +63,50 @@
    "found_by": "https://docs.aws.amazon.com/prescriptive-guidance/latest/terraform-aws-provider-best-practices/security.html, Keep secrets out of state; https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/rds-secrets-manager.html (read 2026-12-26)"
   },
   {
+   "key": "tf_password_made_while_it_runs",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws,security",
+   "title": "A second database password without a trace in state: an ephemeral random password and secret_string_wo",
+   "body": "why: RDS manages only the master password. For another user, ephemeral \"aws_secretsmanager_random_password\" asks AWS for a password during the run, and aws_secretsmanager_secret_version takes it in secret_string_wo. Neither is in the state or in a saved plan. An ephemeral resource is opened in every plan too, so a read-only plan role needs secretsmanager:GetRandomPassword, which AWS allows on * only. It returns a new password and reads none. With secret_string_wo the provider (6.75) never calls GetSecretValue on a refresh: it calls DescribeSecret, GetResourcePolicy and ListSecretVersionIds, so the plan role still cannot read a password. To write, it needs CreateSecret, PutSecretValue, UpdateSecret, DeleteSecret and TagResource.",
+   "symptom": "random_password in state, a password as a Terraform variable, or a plan role that gets GetSecretValue because of one secret",
+   "fix": "use the pair above, raise secret_string_wo_version to replace the password, and let something inside the network set it in the database",
+   "aliases": [
+    "ephemeral aws_secretsmanager_random_password",
+    "secret_string_wo",
+    "GetRandomPassword",
+    "random_password in state"
+   ],
+   "triggers": [
+    "create a database user with Terraform",
+    "store a generated password in Secrets Manager",
+    "terraform plan AccessDenied GetRandomPassword"
+   ],
+   "found_by": "the source of hashicorp/aws 6.75.0 (internal/service/secretsmanager), read 2026-12-28; the module tests of this repo with made-up providers"
+  },
+  {
+   "key": "aws_provider_drops_new_unknown_lambda_env",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "terraform,aws",
+   "title": "Give an existing Lambda function no new environment variable whose value is unknown at plan time",
+   "body": "why: aws_lambda_function overlooks a setting that is added to an existing function while its value is still unknown, such as the ARN of a secret made in the same run. The apply stops with 'Provider produced inconsistent final plan', or it succeeds without the setting and the function fails later. A second run works, because the value is known by then.",
+   "symptom": "an environment variable that points to a resource made in the same apply, and a function that says the setting is missing",
+   "fix": "pass something that is in the configuration, such as the name of a secret instead of its ARN (GetSecretValue takes both), or add the resource in one deployment and the variable in the next",
+   "aliases": [
+    "Provider produced inconsistent final plan",
+    "environment variable missing after apply",
+    "known after apply"
+   ],
+   "triggers": [
+    "add an environment variable to a Lambda function in Terraform",
+    "pass a new secret to an existing function"
+   ],
+   "found_by": "https://github.com/hashicorp/terraform-provider-aws/issues/34913 and 38755; happened here when the database was first turned on (2026-12-26), and avoided for nextaurora-api-database (2026-12-28)"
+  },
+  {
    "key": "tf_s3_native_lock",
    "type": "Rule",
    "scope": "org",
@@ -652,6 +696,29 @@
     "load test the API"
    ],
    "found_by": "https://docs.aws.amazon.com/lambda/latest/dg/services-rds.html; https://docs.aws.amazon.com/lambda/latest/dg/best-practices.html, Function scalability (read 2026-12-26)"
+  },
+  {
+   "key": "lambda_throttle_is_only_in_the_gateway_log",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws",
+   "title": "A request that Lambda turns away is a 503 without a line in the function's log: show Throttles, and log integrationErrorMessage",
+   "body": "why: a new AWS account may run 10 copies of a function at once, and one copy handles one request at a time. A cold copy takes seconds, so about 20 requests in one second after a quiet time need more copies than there may be. Lambda refuses the rest before any code runs. The alarm on 5xx goes off, and the function's log says nothing. API Gateway's access log has the reason when its format includes $context.integrationErrorMessage: 'The Lambda function is being throttled. Try again later.'",
+   "symptom": "5xx alarm, no exception in the log, and an answer after only 5 to 10 ms",
+   "fix": "put AWS/Lambda Throttles (Sum) and ConcurrentExecutions (Maximum) next to the 5xx graph, keep integrationErrorMessage in the access log, and ask for a higher quota before real customers come",
+   "aliases": [
+    "TooManyRequestsException",
+    "503 Service Unavailable from API Gateway",
+    "concurrent executions quota",
+    "function is being throttled"
+   ],
+   "triggers": [
+    "an alarm email but no error in the log",
+    "build a dashboard for a Lambda API",
+    "503 under a small burst"
+   ],
+   "found_by": "the live API on 2026-12-28, 06:31 UTC: 13 of 175 requests got a 503, Throttles was 13 and ConcurrentExecutions 10"
   },
   {
    "key": "aws_rds_tls_verify",

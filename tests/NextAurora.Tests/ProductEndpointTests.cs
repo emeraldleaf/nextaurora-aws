@@ -52,7 +52,8 @@ public sealed class ProductEndpointTests(StoreFixture store) : IClassFixture<Sto
     [InlineData("Development")]
     public async Task A_request_that_cannot_be_read_is_the_callers_mistake_everywhere(string environment)
     {
-        await using var api = new ApiFactory(store.ConnectionString, environment);
+        // In Development the API migrates its own database when it starts, so it needs the user that may.
+        await using var api = new ApiFactory(store.OwnerConnectionString, environment);
         using var client = api.CreateClient();
         using var broken = new StringContent("{nope", Encoding.UTF8, "application/json");
 

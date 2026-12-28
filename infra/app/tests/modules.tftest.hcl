@@ -72,6 +72,11 @@ run "database_is_private" {
     condition     = aws_db_instance.this.manage_master_user_password && aws_db_instance.this.password == null
     error_message = "RDS must own the password, so that it never reaches the state file."
   }
+
+  assert {
+    condition     = aws_secretsmanager_secret_version.api.secret_string == "" || aws_secretsmanager_secret_version.api.secret_string == null
+    error_message = "The password of the API's user is in the state file. Only secret_string_wo keeps it out."
+  }
 }
 
 run "network_is_closed" {
@@ -145,6 +150,7 @@ run "dashboard_shows_what_exists" {
   variables {
     name                = "sample"
     api_id              = "abc123"
+    function_name       = "sample"
     function_log_group  = "/aws/lambda/sample"
     database_identifier = "sample"
     alarm_arns          = ["arn:aws:cloudwatch:us-east-1:111122223333:alarm:sample"]
@@ -153,7 +159,7 @@ run "dashboard_shows_what_exists" {
   assert {
     condition = (
       [for widget in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets : widget.properties.title if widget.type == "alarm"] == ["Alarms"] &&
-      length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets) == 10
+      length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets) == 11
     )
     error_message = "A panel is missing."
   }
