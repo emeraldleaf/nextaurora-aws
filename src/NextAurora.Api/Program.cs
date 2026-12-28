@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using NextAurora.Api;
 
@@ -24,24 +25,29 @@ builder.Services.AddModules(builder.Configuration);
 
 var app = builder.Build();
 
+// On AWS, API Gateway checks who is calling and passes it on. There is no API Gateway on a developer's
+// machine, so there every request comes from one made-up customer.
+if (app.Environment.IsDevelopment())
+{
+    var signedInAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+    app.Use((context, next) =>
+    {
+        context.User = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub", "local-customer"), new Claim("auth_time", signedInAt)], "Development"));
+        return next(context);
+    });
+}
+
+app.UseCustomerSession();
+
 // The one place that catches every exception nobody else did. It writes it to the log with its stack
 // trace, and answers 500, which sets off the alarm. So code below this only catches what it can do
 // something about, such as trying again. Catching more would log an error twice, or hide it.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-// On AWS, API Gateway checks who is calling and passes it on. There is no API Gateway on a developer's
-// machine, so there every request comes from one made-up customer.
-if (app.Environment.IsDevelopment())
-{
-    app.Use((context, next) =>
-    {
-        context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "local-customer")], "Development"));
-        return next(context);
-    });
-}
-
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+app.MapSessionEvents();
 app.MapModules();
 
 // Only on a developer's machine. On AWS, the deployment invokes MigrateFunction.

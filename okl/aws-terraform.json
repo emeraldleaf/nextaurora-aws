@@ -1445,6 +1445,28 @@
     "should we use X-Ray"
    ],
    "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-services-lambda.html and https://aws.amazon.com/blogs/mt/using-vpc-endpoints-for-aws-x-ray/ (read 2026-12-27)"
+  },
+  {
+   "key": "cognito_session_id_from_auth_time",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,cognito,observability,security",
+   "title": "For a customer's session in the log, use sub and auth_time from the checked token: a renewed token keeps auth_time, and the browser has to store nothing",
+   "body": "Cognito's access token has auth_time, and refreshing a token does not reset it. origin_jti also stays the same on a refresh, but it belongs to the refresh token, so signing in again without a page (prompt=none, as after a reload) gives a new one. A random ID from the browser can be forged, and keeping one there for diagnostics raises the question of consent. The API only sees claims on routes with the authorizer, so public routes have no session. Not proven yet: that auth_time also stays the same with prompt=none.",
+   "symptom": "a session ID that any caller can choose, or a new session every 15 minutes",
+   "fix": "Open a log scope with CustomerId and SessionId before UseExceptionHandler, so the exception's own line has them too. Read auth_time as Unix seconds and treat anything else as no session.",
+   "aliases": [
+    "session logging",
+    "user journey",
+    "Application Insights session",
+    "origin_jti"
+   ],
+   "triggers": [
+    "group logs by user session",
+    "see what a customer did before an error"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-step-up-authentication.html and https://repost.aws/knowledge-center/cognito-revoke-refresh-tokens (read 2026-12-27)"
   }
  ],
  "edges": []

@@ -1,4 +1,7 @@
-import { Component, type ReactNode } from 'react'
+import { Component, type ContextType, type ReactNode } from 'react'
+
+import { reportSeenError } from '@/api/sessionEvents'
+import { CustomerContext } from '@/customer/customer'
 
 /**
  * Catches an error that happens while a page is drawn. Without this, React removes everything on the
@@ -7,10 +10,19 @@ import { Component, type ReactNode } from 'react'
  * A class, because React has no hook for this.
  */
 export class PageBoundary extends Component<Readonly<{ children: ReactNode }>, { hasFailed: boolean }> {
+  static override contextType = CustomerContext
+  declare context: ContextType<typeof CustomerContext>
   override state = { hasFailed: false }
 
   static getDerivedStateFromError() {
     return { hasFailed: true }
+  }
+
+  // The API has no part in this error, so without this only the customer would know about it.
+  override componentDidCatch(error: Error) {
+    if (this.context.status === 'signedIn') {
+      reportSeenError(this.context.getToken, `page ${window.location.pathname} failed with ${error.name}: ${error.message}`)
+    }
   }
 
   override render() {

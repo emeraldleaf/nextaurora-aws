@@ -24,8 +24,13 @@ const kept: { what: string; why: ReactNode; until: string }[] = [
     until: '90 days',
   },
   {
-    what: 'Requests to the store, and which orders were placed or cancelled',
-    why: 'To find out why something failed. There is no IP address, email address or customer ID in them.',
+    what: 'What you do here while you are signed in',
+    why: 'Signing in and out, each request, your orders, and what failed. If you ask for help, it shows what happened. It is saved under your random ID, without your IP address or email address.',
+    until: '14 days',
+  },
+  {
+    what: 'Requests from everybody else',
+    why: 'To find out why something failed. Nothing in them says who you are.',
     until: '14 days',
   },
 ]
@@ -39,8 +44,8 @@ export function Privacy() {
         or an address. An order here is only a record in a database.
       </p>
       <p className="mt-4">
-        You can look around without an account. There are no ads, no analytics and no tracking here, so there is no cookie banner
-        either.
+        You can look around without an account. There are no ads and no analytics here, and nothing follows you to other sites, so
+        there is no cookie banner either.
       </p>
 
       <h2 className="mt-8 text-lg font-semibold">What is kept when you create an account</h2>

@@ -6,6 +6,7 @@ import { OidcClient, UserManager } from 'oidc-client-ts'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { App } from '@/App'
+import { recordSessionEvents } from '@/test/sessionEvents'
 import { server } from '@/test/setup'
 
 import { CognitoCustomer } from './CognitoCustomer'
@@ -22,9 +23,9 @@ function idToken() {
 }
 
 /** Puts the browser where it is just after Cognito's page: back at the store, with a code. */
-async function returnFromCognito(page: string) {
+async function returnFromCognito(page: string, isReload = false) {
   // The library marks a sign-in that leaves the page as "si:r", and accepts no other here.
-  const request = await new OidcClient(oidcSettings(config)).createSigninRequest({ state: page, request_type: 'si:r' })
+  const request = await new OidcClient(oidcSettings(config)).createSigninRequest({ state: { page, isReload }, request_type: 'si:r' })
   const sent = new URL(request.url)
   window.history.replaceState(null, '', `/?code=one-time&state=${sent.searchParams.get('state') ?? ''}`)
   return sent
@@ -40,7 +41,10 @@ function openStore() {
   )
 }
 
+let events: ReturnType<typeof recordSessionEvents>
+
 beforeEach(() => {
+  events = recordSessionEvents()
   server.use(http.get('/api/v1/products', () => HttpResponse.json([])))
 })
 afterEach(() => {
@@ -86,6 +90,7 @@ it('finishes the sign-in, returns to the page, and sends the token to the API', 
   expect(authorization).toBe('Bearer secret-access')
   expect(sent.get('code')).toBe('one-time')
   expect(sent.get('code_verifier')).toMatch(/^.{43,128}$/)
+  expect(events).toEqual([{ kind: 'signedIn', token: 'Bearer secret-access' }])
 
   // A script that gets into the page must not find a token to take.
   const stored = JSON.stringify([Object.entries(window.sessionStorage), Object.entries(window.localStorage)])
@@ -203,6 +208,22 @@ async function openOrdersAgain() {
   await user.click(screen.getByRole('link', { name: 'Your orders' }))
 }
 
+it('does not take a reload for a new sign-in', async () => {
+  server.use(
+    http.post('https://login.example.com/oauth2/token', () =>
+      HttpResponse.json({ access_token: 'a', id_token: idToken(), token_type: 'Bearer', expires_in: 900 }),
+    ),
+  )
+  await returnFromCognito('/privacy', true)
+
+  openStore()
+
+  await vi.waitFor(() => {
+    expect(events.map((e) => e.kind)).toEqual(['cameBack'])
+  })
+  expect(window.location.pathname).toBe('/privacy')
+})
+
 it('renews the token before it runs out', async () => {
   const cognito = await openOrders()
 
@@ -216,6 +237,8 @@ it('renews the token before it runs out', async () => {
   expect(await screen.findByText(/haven't ordered anything/)).toBeInTheDocument()
   expect(screen.getByText('ada@example.com')).toBeInTheDocument()
   expect(cognito.renewals).toBe(1)
+  // A new token is not a new sign-in.
+  expect(events.map((e) => e.kind)).toEqual(['signedIn'])
 })
 
 it('keeps the customer signed in when the network was gone at the time to renew', async () => {
@@ -275,7 +298,7 @@ it('asks Cognito for the customer after a reload, without showing a page', async
 
   const goTo = reload()
 
-  expect(goTo).toHaveBeenCalledExactlyOnceWith({ prompt: 'none', state: '/orders', redirectMethod: 'replace' })
+  expect(goTo).toHaveBeenCalledExactlyOnceWith({ prompt: 'none', state: { page: '/orders', isReload: true }, redirectMethod: 'replace' })
   expect(screen.getByText('Signing in…')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
 
@@ -292,7 +315,7 @@ it('remembers which page a visitor signs in from', async () => {
 
   await userEvent.setup().click(await within(screen.getByRole('navigation')).findByRole('button', { name: 'Sign in' }))
 
-  expect(goTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: '/orders' }))
+  expect(goTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: { page: '/orders', isReload: false } }))
 })
 
 it('lets the customer sign in when the page cannot get to Cognito after a reload', async () => {
@@ -328,5 +351,8 @@ it('asks Cognito for nobody when nobody was signed in, or they signed out', asyn
   // The test's browser cannot leave the page, and only says so in the console.
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   await userEvent.setup().click(screen.getByRole('button', { name: 'Sign out' }))
+  await vi.waitFor(() => {
+    expect(events.map((e) => e.kind)).toEqual(['signedIn', 'signedOut'])
+  })
   expect(reload()).not.toHaveBeenCalled()
 })

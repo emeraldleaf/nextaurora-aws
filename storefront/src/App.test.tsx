@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { CustomerContext, type Customer } from '@/customer/customer'
+import { recordSessionEvents } from '@/test/sessionEvents'
 import { server } from '@/test/setup'
 
 import { App } from './App'
@@ -13,11 +15,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function openStore(path: string) {
+const ada: Customer = { status: 'signedIn', name: 'Ada', getToken: () => Promise.resolve('the-token'), signOut: vi.fn(), forget: vi.fn() }
+
+function openStore(path: string, customer: Customer = { status: 'unavailable' }) {
   window.history.replaceState(null, '', path)
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <App />
+      <CustomerContext value={customer}>
+        <App />
+      </CustomerContext>
     </QueryClientProvider>,
   )
 }
@@ -62,9 +68,13 @@ it('keeps the rest of the store when a page cannot be drawn, and lets the custom
   server.use(http.get('/api/v1/products', () => HttpResponse.json([broken])))
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
-  openStore('/')
+  const events = recordSessionEvents()
+  openStore('/', ada)
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on this page.')
+  await waitFor(() => {
+    expect(events).toEqual([{ kind: 'sawError', detail: expect.stringMatching(/^page \/ failed with \w+: /) as string, token: 'Bearer the-token' }])
+  })
 
   await userEvent.click(screen.getByRole('link', { name: 'Your data' }))
 

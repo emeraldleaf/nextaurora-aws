@@ -153,7 +153,7 @@ run "dashboard_shows_what_exists" {
   assert {
     condition = (
       [for widget in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets : widget.properties.title if widget.type == "alarm"] == ["Alarms"] &&
-      length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets) == 9
+      length(jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets) == 10
     )
     error_message = "A panel is missing."
   }
@@ -164,6 +164,15 @@ run "dashboard_shows_what_exists" {
       startswith(widget.properties.query, "SOURCE '/aws/lambda/sample'\n") if widget.type == "log"
     ])
     error_message = "A query reads the wrong log."
+  }
+
+  # Without the text that the box replaces, everybody would see every customer whatever they type.
+  assert {
+    condition = length([
+      for widget in jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).widgets : widget
+      if widget.type == "log" && strcontains(widget.properties.query, jsondecode(aws_cloudwatch_dashboard.this.dashboard_body).variables[0].pattern)
+    ]) == 1
+    error_message = "The box for a customer's ID changes no query."
   }
 
   # Panels that overlap are moved by the console, and the page looks different from this code.

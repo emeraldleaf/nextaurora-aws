@@ -46,9 +46,16 @@ Each line is JSON, with a field of its own for every value, so a query can filte
 | `Order refused: {OrderId} because: {Reason}` | Sold out, over the limit, or an ID that was used before. A normal answer, so no alarm |
 | `Order cancelled: {OrderId}` | The stock is back |
 | `An unhandled exception has occurred…`, with the exception and its stack trace | The caller got a 500, and the alarm goes off |
+| `Customer signed in`, `… loaded the page again…`, `… signed out` | The store reports it, because it happens on Cognito's pages |
+| `Customer saw an error: {Detail}` | An Error ID was on their screen, or a page could not be drawn |
+| `{Method} {Path} answered {Status} in {ElapsedMs} ms` | A signed-in customer's request about their orders. Requests for products are public, so nobody knows who sent them |
 | `A transient exception occurred during execution. The operation will be retried…` | The connection to the database broke, and the app tries again. The customer notices nothing |
 
-The log never says who the customer is. It is kept for 14 days.
+Each of these lines that belongs to a signed-in customer also has their session: `Scopes.1.SessionId` and `Scopes.1.CustomerId`. The customer's ID is a random one, and their email address is only in Cognito. The log is kept for 14 days.
+
+## A customer asks for help
+
+Open **Customer sessions** on the dashboard. It shows what each customer went through, line by line: signing in, their orders, the errors they saw, signing out. To see one customer only, paste their ID or a session's ID into the box at the top. [How to find it](observability.md#find-a-customers-session) starts from an Error ID, an order or an email address.
 
 The database is the record of orders, and the log is not. When the connection breaks right after an order is saved, the second try finds it there and logs `Order repeated`, without an `Order placed` before it. A cancellation then logs nothing.
 
@@ -78,6 +85,8 @@ filter Message like "PUT-THE-ORDER-ID-HERE" or Scopes.0.RequestPath like "PUT-TH
 
 ## Where errors are handled
 
+[How the store tells you what happened](observability.md) has the code for this.
+
 There are few `try` and `catch` blocks in this code, and that is on purpose. One place catches everything that nobody expected: `UseExceptionHandler` in [Program.cs](../src/NextAurora.Api/Program.cs). It logs the exception once, answers 500 with nothing but the request's ID, and that answer sets off the alarm. A `catch` that only logs and throws again would write the same error twice, and one that logs and carries on would hide it.
 
 | What happens | Who deals with it |
@@ -91,6 +100,6 @@ There are few `try` and `catch` blocks in this code, and that is on purpose. One
 
 | Not here | Why not | When |
 | --- | --- | --- |
-| Errors in the customer's browser | They stay in that browser. The page shows a message, and nobody hears about it | Before the first real customer |
+| An alarm for errors in the customer's browser | They are in the customer's session, but no email is sent | Before the first real customer |
 | Traces, which draw one request as a timeline | One function calls one database, so the log already says where the time went | With a second service, or a queue |
 | Serilog, or a paid logging service | .NET writes this log itself, and Lambda sends it to CloudWatch | When logs have to go somewhere else |

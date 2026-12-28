@@ -1,7 +1,7 @@
 # One page that answers "is the store all right, and if not, what is wrong?"
 #
 #   metrics, which AWS counts by itself -> graphs   (alarms, requests, speed, database)
-#   log lines, which the app writes     -> queries  (latest errors, orders, cold starts)
+#   log lines, which the app writes     -> queries  (latest errors, customer sessions, orders, cold starts)
 #
 # The metrics cost nothing extra, and an account gets three dashboards for free. A query runs only while
 # somebody looks at the page, and costs $0.005 for each GB of log it reads. This app writes a few MB.
@@ -68,8 +68,27 @@ locals {
       }
     },
     {
+      # What each customer went through, the newest session first. Lines from visitors who are not signed
+      # in have no customer, so the filter leaves them out. ANY_CUSTOMER is what the box at the top of the
+      # page replaces. See "variables" below.
+      type = "log", x = 0, y = 15, width = 24, height = 9
+      properties = {
+        title  = "Customer sessions"
+        region = local.region
+        view   = "table"
+        query  = <<-EOT
+          SOURCE '${var.function_log_group}'
+          | filter concat(Scopes.1.CustomerId, " ", Scopes.1.SessionId) like "ANY_CUSTOMER"
+          | parse Exception /^(?<problem>[^\n]+)/
+          | sort Scopes.1.SessionId desc, @timestamp desc
+          | limit 200
+          | display Scopes.1.SessionId as session, @timestamp, coalesce(problem, Message) as what, Scopes.0.RequestId as requestId
+        EOT
+      }
+    },
+    {
       # A cold start is a request that had to wait for a new copy of the function.
-      type = "log", x = 0, y = 15, width = 12, height = 6
+      type = "log", x = 0, y = 24, width = 12, height = 6
       properties = {
         title  = "Cold starts"
         region = local.region
@@ -85,7 +104,7 @@ locals {
 
   database = [
     {
-      type = "log", x = 12, y = 15, width = 12, height = 6
+      type = "log", x = 12, y = 24, width = 12, height = 6
       properties = {
         title  = "Orders"
         region = local.region
@@ -99,7 +118,7 @@ locals {
       }
     },
     {
-      type = "metric", x = 0, y = 21, width = 8, height = 6
+      type = "metric", x = 0, y = 30, width = 8, height = 6
       properties = merge(local.graph, {
         title   = "Database: processor"
         stat    = "Maximum"
@@ -108,7 +127,7 @@ locals {
       })
     },
     {
-      type = "metric", x = 8, y = 21, width = 8, height = 6
+      type = "metric", x = 8, y = 30, width = 8, height = 6
       properties = merge(local.graph, {
         title   = "Database: connections (about 100 fit)"
         stat    = "Maximum"
@@ -117,7 +136,7 @@ locals {
       })
     },
     {
-      type = "metric", x = 16, y = 21, width = 8, height = 6
+      type = "metric", x = 16, y = 30, width = 8, height = 6
       properties = merge(local.graph, {
         title   = "Database: free space"
         stat    = "Minimum"
@@ -135,6 +154,19 @@ resource "aws_cloudwatch_dashboard" "this" {
   dashboard_body = jsonencode({
     start          = "-PT8H"
     periodOverride = "inherit"
+
+    # A box to type in. The page puts the text in place of ANY_CUSTOMER, wherever that is above. Every
+    # session has a "-" in its ID, so without a customer it shows them all.
+    variables = [{
+      type         = "pattern"
+      pattern      = "ANY_CUSTOMER"
+      inputType    = "input"
+      id           = "customer"
+      label        = "Customer or session ID"
+      defaultValue = "-"
+      visible      = true
+    }]
+
     widgets = concat(
       [for widget in local.alarms : widget if length(var.alarm_arns) > 0],
       local.api,

@@ -37,9 +37,12 @@ locals {
   # infra/bootstrap creates it, where CI cannot change it.
   function_boundary_arn = "arn:aws:iam::${var.account_id}:policy/nextaurora-fn-boundary"
 
-  # The routes that exist, and whether each is for signed-in customers only. All but the first need the
-  # database, so they come and go with it.
-  api_routes = merge({ "GET /health" = false }, var.database_enabled ? {
+  # The routes that exist, and whether each is for signed-in customers only. All but the first two need
+  # the database, so they come and go with it.
+  api_routes = merge({
+    "GET /health"                 = false
+    "POST /api/v1/session-events" = true
+    }, var.database_enabled ? {
     "GET /api/v1/products"            = false
     "GET /api/v1/products/{id}"       = false
     "GET /api/v1/products/search"     = false

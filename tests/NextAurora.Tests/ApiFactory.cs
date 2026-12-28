@@ -12,6 +12,9 @@ internal sealed class ApiFactory(string? connectionString, string environment = 
     /// <summary>The header that says which customer a test request comes from. Only the tests know it.</summary>
     public const string CustomerHeader = "X-Test-Customer";
 
+    /// <summary>When every test customer signed in, as Cognito writes it: 15:30:12 on December 27, 2026.</summary>
+    public const string SignedInAt = "1798385412";
+
     /// <summary>Everything the API has logged so far.</summary>
     public LogCollector Logs { get; } = new();
 
@@ -29,7 +32,7 @@ internal sealed class ApiFactory(string? connectionString, string environment = 
             {
                 if (context.Request.Headers[CustomerHeader].ToString() is { Length: > 0 } customer)
                 {
-                    context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", customer)], "Test"));
+                    context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", customer), new Claim("auth_time", SignedInAt)], "Test"));
                 }
 
                 return following(context);

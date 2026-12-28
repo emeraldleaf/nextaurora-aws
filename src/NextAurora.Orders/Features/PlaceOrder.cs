@@ -131,8 +131,8 @@ internal sealed partial class PlaceOrderHandler(OrdersDbContext context, ICatalo
         && order.Lines.Count == quantities.Count
         && order.Lines.All(l => quantities.TryGetValue(l.ProductId, out var quantity) && quantity == l.Quantity);
 
-    // The order's ID is enough to look it up. Who the customer is stays out of the log. The dashboard
-    // counts these lines by their first words.
+    // Every line already carries the customer's session, so these only say what happened to the order. The
+    // dashboard counts them by their first words.
     [LoggerMessage(LogLevel.Information, "Order placed: {OrderId} for {Total} {Currency}")]
     private partial void LogPlaced(Guid orderId, decimal total, string currency);
 

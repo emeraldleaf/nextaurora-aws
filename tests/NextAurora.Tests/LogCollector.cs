@@ -28,17 +28,23 @@ internal sealed class LogCollector : ILoggerProvider, ISupportExternalScope
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            var ids = new List<string>();
+            var context = new Dictionary<string, string>(StringComparer.Ordinal);
             collector._scopes.ForEachScope((scope, found) =>
             {
-                if (scope is IEnumerable<KeyValuePair<string, object?>> values)
+                foreach (var (name, value) in scope as IEnumerable<KeyValuePair<string, object?>> ?? [])
                 {
-                    found.AddRange(values.Where(v => string.Equals(v.Key, "RequestId", StringComparison.Ordinal)).Select(v => $"{v.Value}"));
+                    found[name] = $"{value}";
                 }
-            }, ids);
-            collector._lines.Enqueue(new(logLevel, category, formatter(state, exception), exception, ids.FirstOrDefault()));
+            }, context);
+            collector._lines.Enqueue(new(logLevel, category, formatter(state, exception), exception, context));
         }
     }
 }
 
-internal sealed record LogLine(LogLevel Level, string Category, string Message, Exception? Exception, string? RequestId);
+/// <param name="Context">What the API puts next to every line of a request, such as its ID.</param>
+internal sealed record LogLine(LogLevel Level, string Category, string Message, Exception? Exception, IReadOnlyDictionary<string, string> Context)
+{
+    public string? RequestId => Context.GetValueOrDefault("RequestId");
+
+    public string? SessionId => Context.GetValueOrDefault("SessionId");
+}

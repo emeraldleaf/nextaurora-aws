@@ -4,15 +4,30 @@ import { AuthProvider, hasAuthParams, useAuth } from 'react-oidc-context'
 import { navigate } from 'wouter/use-browser-location'
 
 import { ApiError } from '@/api/client'
+import { reportEvent } from '@/api/sessionEvents'
 
 import { CustomerContext, type Customer } from './customer'
 import { oidcSettings, storeUrl, type SignInConfig } from './settings'
 
+/** What the store has to remember while the browser is at Cognito. */
+interface Trip {
+  page: string
+  isReload: boolean
+}
+
 // Cognito always returns to the front page, with a code in the address. Go back to where the customer
 // was, which also takes the code out of the address.
 function returnToPage(answer?: User | ErrorResponse) {
-  const page = answer?.state
-  navigate(typeof page === 'string' ? page : '/', { replace: true })
+  const trip = answer?.state as Trip | undefined
+  navigate(trip?.page ?? '/', { replace: true })
+}
+
+// The library calls this once for every trip to Cognito that worked, and not when it renews a token.
+function arrive(user?: User) {
+  returnToPage(user)
+  if (!user) return
+  const { isReload } = user.state as Trip
+  void reportEvent(() => Promise.resolve(user.access_token), { kind: isReload ? 'cameBack' : 'signedIn' })
 }
 
 // Set while this tab has a customer. It is not a token, and only means that asking Cognito is worth it.
@@ -30,7 +45,8 @@ function useSignInAfterReload(manager: UserManager) {
     if (!isAsking || window.sessionStorage.getItem(wasSignedIn) === null) return
     window.sessionStorage.removeItem(wasSignedIn)
     // "replace" keeps this trip out of the browser's history, so the back button still works.
-    manager.signinRedirect({ prompt: 'none', state: window.location.pathname, redirectMethod: 'replace' }).catch(() => {
+    const trip: Trip = { page: window.location.pathname, isReload: true }
+    manager.signinRedirect({ prompt: 'none', state: trip, redirectMethod: 'replace' }).catch(() => {
       setIsAsking(false)
     })
   }, [isAsking, manager])
@@ -85,6 +101,7 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
         forget,
         signOut: () => {
           window.sessionStorage.removeItem(wasSignedIn)
+          void reportEvent(() => validToken(user, manager), { kind: 'signedOut' })
           // Cognito's own address for this. It has to forget the customer too, or "Sign in" would let
           // the next person at this computer straight back in.
           const query = new URLSearchParams({ client_id: config.clientId, logout_uri: storeUrl() })
@@ -98,7 +115,8 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
       // Being forgotten after an hour is normal, and no failure to tell them about.
       failed: auth.error !== undefined && !forgotten,
       signIn: () => {
-        void auth.signinRedirect({ state: window.location.pathname })
+        const trip: Trip = { page: window.location.pathname, isReload: false }
+        void auth.signinRedirect({ state: trip })
       },
     }
   }, [auth, config, manager, isAsking, forgotten])
@@ -109,7 +127,7 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
 export function CognitoCustomer({ config, children }: Readonly<{ config: SignInConfig; children: ReactNode }>) {
   const [manager] = useState(() => new UserManager(oidcSettings(config)))
   return (
-    <AuthProvider userManager={manager} onSigninCallback={returnToPage}>
+    <AuthProvider userManager={manager} onSigninCallback={arrive}>
       <Provider config={config} manager={manager}>{children}</Provider>
     </AuthProvider>
   )

@@ -21,13 +21,13 @@ run "everything_off" {
   }
 
   assert {
-    condition     = length(jsondecode(module.dashboard.body).widgets) == 4
+    condition     = length(jsondecode(module.dashboard.body).widgets) == 5
     error_message = "The dashboard shows a database or an alarm that does not exist."
   }
 
   assert {
-    condition     = keys(local.api_routes) == ["GET /health"]
-    error_message = "Only /health works without a database."
+    condition     = keys(local.api_routes) == ["GET /health", "POST /api/v1/session-events"]
+    error_message = "Only these two work without a database."
   }
 
   assert {
@@ -57,7 +57,7 @@ run "database_on" {
   }
 
   assert {
-    condition     = length(local.api_routes) == 7
+    condition     = length(local.api_routes) == 8
     error_message = "The product or order routes are missing."
   }
 
@@ -67,8 +67,8 @@ run "database_on" {
   }
 
   assert {
-    condition     = alltrue([for route, signed_in in local.api_routes : signed_in == strcontains(route, "/orders")])
-    error_message = "Orders are for signed-in customers only, and the catalog is for everyone."
+    condition     = alltrue([for route, signed_in in local.api_routes : signed_in == can(regex("/(orders|session-events)", route))])
+    error_message = "Orders and session events are for signed-in customers only, and the catalog is for everyone."
   }
 
   assert {

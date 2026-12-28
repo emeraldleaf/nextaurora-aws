@@ -6,6 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 import { cancelOrder, orderIdFor, orderOne } from '@/api/orders'
 import { CustomerContext, type Customer } from '@/customer/customer'
+import { recordSessionEvents } from '@/test/sessionEvents'
 import { server } from '@/test/setup'
 
 import { Orders } from './Orders'
@@ -256,6 +257,7 @@ it('takes no for an answer when it comes as a web page and not from the API', as
 })
 
 it('gives the ID of a failed request, so that the owner can find it in the log', async () => {
+  const events = recordSessionEvents()
   const fail = (id: string) => () => new HttpResponse(null, { status: 503, headers: { 'apigw-requestid': id } })
   server.use(
     http.put('/api/v1/orders/:id', fail('order-failed')),
@@ -276,10 +278,21 @@ it('gives the ID of a failed request, so that the owner can find it in the log',
   await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
   await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
   expect(await screen.findByText('Error ID: cancel-failed')).toBeInTheDocument()
+
+  // Once each, however often React draws them and the store tries again.
+  await waitFor(() => {
+    expect(events).toEqual([
+      { kind: 'sawError', detail: 'request order-failed answered 503', token: 'Bearer the-token' },
+      { kind: 'sawError', detail: 'request cancel-failed answered 503', token: 'Bearer the-token' },
+    ])
+  })
 })
 
-it('gives the ID when the orders cannot be loaded', async () => {
-  server.use(http.get('/api/v1/orders', () => new HttpResponse(null, { status: 503, headers: { 'apigw-requestid': 'list-failed' } })))
+it('gives the ID when the orders cannot be loaded, and also when the log cannot be reached', async () => {
+  server.use(
+    http.post('/api/v1/session-events', () => HttpResponse.error()),
+    http.get('/api/v1/orders', () => new HttpResponse(null, { status: 503, headers: { 'apigw-requestid': 'list-failed' } })),
+  )
   show(signedIn, <Orders />)
 
   expect(await screen.findByText('Error ID: list-failed')).toBeInTheDocument()

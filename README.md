@@ -27,6 +27,7 @@ However many copies of the app run at once, the last item is sold once.
 | What if a click is sent twice? | The same order sent 40 times at once was placed once, and 40 cancellations returned the stock once | [The picture](docs/order-once.excalidraw.svg) |
 | Who can deploy? | Only `main`, after its checks pass. No AWS keys are stored, and a pull request can only read AWS | [Security](#security) |
 | How do you find out what broke? | An email arrives, and its link opens a page that names the exception. One ID follows a request through every log | [When something goes wrong](docs/operations.md) |
+| What if a customer calls about a problem? | Their session is in the log as a story: signed in, ordered, saw an error, signed out | [How it is built](docs/observability.md) |
 | Is it one big ball of code? | No. Tests stop the build when a module reaches past another one's front door | [The code](#how-the-code-is-organized) |
 | What does it cost? | About $29 a month with the database on. One setting turns that off | [The database](#turn-the-database-on) |
 | Why not microservices? | One team and one database do not need them. [NextAurora](https://github.com/emeraldleaf/NextAurora) runs the same store as five services, to compare | [The modules](docs/modular-monolith.excalidraw.svg) |
@@ -95,7 +96,7 @@ flowchart LR
 
 The pages and the API share one address, so the browser sees a single site and the API needs no CORS settings. CloudFront keeps copies of the pages, but never of an API answer. It sends an address without a file ending, such as `/orders`, to the store's one page, which says so when there is nothing to show.
 
-API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and only `/health` exists. The store still opens then, and says that it could not load the products. Customers can sign in, but not order.
+API Gateway answers a request for any other route with a 404, and the function never starts. The function asks for the password only when it opens a new database connection. While the database is off, there is no private network, and the product and order routes do not exist. The store still opens then, and says that it could not load the products. Customers can sign in, but not order.
 
 ### Signing in and ordering
 
@@ -179,7 +180,7 @@ flowchart LR
 
 API Gateway does the counting, so the alarm also covers failures the code never sees, such as a function that crashes or runs out of time. A second alarm watches the database's disk.
 
-The email links to a dashboard with requests, errors, speed, cold starts, orders and the database on one page. Its **Latest errors** names the exception and the request's ID, which is the same in every log and next to the error on the customer's screen. [When something goes wrong](docs/operations.md) goes from the email to the line of code, and explains why there are so few `try` and `catch` blocks.
+The email links to a dashboard with requests, errors, speed, cold starts, customer sessions, orders and the database on one page. Its **Latest errors** names the exception and the request's ID, which is the same in every log and next to the error on the customer's screen. [When something goes wrong](docs/operations.md) goes from the email to the line of code, and explains why there are so few `try` and `catch` blocks.
 
 ### The Terraform
 
@@ -287,7 +288,8 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
 | Logging | An exception is logged once, under the ID the customer sees, and the customer learns nothing else | 3 |
-| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, and the ID of a failed request | 59 |
+| Sessions | An error is in the session it happened in, a visitor has no session, and nobody can write into somebody else's | 14 |
+| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 60 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 19 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.
@@ -377,11 +379,11 @@ A Checkov finding this project accepts has a `checkov:skip` comment with the rea
 | A customer reaches someone else's orders | The customer's ID comes from the checked token and is part of the query. A test signs in as two customers to prove it |
 | Someone orders at a made-up price | The request holds only product IDs and quantities. The rest comes from the database |
 | One customer takes all the stock | A customer can have 5 of each product at most, counting all orders they have not cancelled. The count happens while the product is locked, so many orders at once do not get around it. Somebody with several accounts still can, until there are payments |
-| Customers do not know what is kept about them | The [Your data](https://d38yluonbynlm6.cloudfront.net/privacy) page says what, why and for how long. There is no cookie banner, because nothing tracks anyone |
+| Customers do not know what is kept about them | The [Your data](https://d38yluonbynlm6.cloudfront.net/privacy) page says what, why and for how long. There is no cookie banner, because the browser keeps nothing that needs one. What signed-in customers do is logged under a random ID for 14 days, to help them when something goes wrong |
 | A package turns out to have a known weakness | The .NET build stops, and a check every Monday finds it when nobody is building. GitHub alerts the owner about the store's packages |
 | A flood of requests | AWS blocks common network attacks at no charge. CloudFront answers most requests for pages from its own copies. API Gateway allows about 5 requests a second, which limits the cost. All visitors share that limit, so a flood can still keep others out |
 | Failures nobody notices | An alarm sends an email after any 5xx error, and before the database's disk is full |
-| An error message gives away how the app works | It holds the request's ID and nothing else. The details are in the log, which does not say who the customer is |
+| An error message gives away how the app works | It holds the request's ID and nothing else. The details are in the log, which knows the customer only by a random ID |
 
 Left out on purpose, and when to add it:
 
