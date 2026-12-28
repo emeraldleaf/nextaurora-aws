@@ -15,14 +15,24 @@ public static class MigrateFunction
 {
     public static async Task<string> HandleAsync()
     {
-        var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
-
-        await using var services = new ServiceCollection()
-            .AddLogging(logging => logging.AddJsonConsole())
-            .AddModules(configuration)
-            .BuildServiceProvider();
-
+        await using var services = CreateServices();
         await services.MigrateModulesAsync();
         return "Migrations applied.";
+    }
+
+    // There is no web host here that would read the settings by itself. Without the file, EF Core writes every
+    // query to the log, and errors for a new database although nothing is wrong.
+    internal static ServiceProvider CreateServices()
+    {
+        var configuration = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json")
+            .AddEnvironmentVariables()
+            .Build();
+
+        return new ServiceCollection()
+            .AddLogging(logging => logging.AddConfiguration(configuration.GetSection("Logging")).AddConsole())
+            .AddModules(configuration)
+            .BuildServiceProvider();
     }
 }

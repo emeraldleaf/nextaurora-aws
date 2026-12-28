@@ -290,7 +290,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web, and only the exceptions are shared | 6 |
 | Health | The API starts and answers without a database | 1 |
-| Logging | An exception is logged once, under the ID the customer sees, and the customer learns nothing else | 3 |
+| Logging | An exception is logged once, under the ID the customer sees, and the customer learns nothing else. The migrate function logs its migrations, and not every query | 4 |
 | Sessions | An error is in the session it happened in, a visitor has no session, a reload stays in it, and nobody can write into somebody else's | 21 |
 | Tracing | A traced request arrives at the collector, with its IDs and its exception, and others send nothing | 9 |
 | Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, a page that cannot be drawn, the ID of a failed request, and what it reports to the session | 61 |

@@ -57,4 +57,16 @@ public class LoggingTests
         factory.Services.GetRequiredService<IOptionsMonitor<ConsoleLoggerOptions>>().CurrentValue.FormatterName.Should().Be(ConsoleFormatterNames.Json);
         factory.Services.GetRequiredService<IOptionsMonitor<JsonConsoleFormatterOptions>>().CurrentValue.IncludeScopes.Should().BeTrue();
     }
+
+    // It has no web host, so nothing gives it the API's log settings by itself.
+    [Fact]
+    public async Task The_migrate_function_logs_its_migrations_but_not_every_query()
+    {
+        await using var services = MigrateFunction.CreateServices();
+        var logs = services.GetRequiredService<ILoggerFactory>();
+
+        logs.CreateLogger("Microsoft.EntityFrameworkCore.Migrations").IsEnabled(LogLevel.Information).Should().BeTrue();
+        logs.CreateLogger("Microsoft.EntityFrameworkCore.Database.Command").IsEnabled(LogLevel.Error).Should().BeFalse();
+        services.GetRequiredService<IOptionsMonitor<ConsoleLoggerOptions>>().CurrentValue.FormatterName.Should().Be(ConsoleFormatterNames.Json);
+    }
 }
