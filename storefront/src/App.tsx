@@ -1,6 +1,7 @@
-import { Link, Route, Switch } from 'wouter'
+import { Link, Route, Switch, useLocation } from 'wouter'
 
 import { Orders } from './components/Orders'
+import { PageBoundary } from './components/PageBoundary'
 import { Privacy } from './components/Privacy'
 import { ProductBrowser } from './components/ProductBrowser'
 import { useCustomer } from './customer/customer'
@@ -57,6 +58,8 @@ function Account() {
 }
 
 export function App() {
+  const [page] = useLocation()
+
   return (
     <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900">
       <p className="bg-zinc-900 px-6 py-2 text-center text-sm text-white">
@@ -72,13 +75,16 @@ export function App() {
         </nav>
       </header>
       <main className="flex-1">
-        <Switch>
-          <Route path="/" component={ProductBrowser} />
-          <Route path="/index.html" component={ProductBrowser} />
-          <Route path="/orders" component={Orders} />
-          <Route path="/privacy" component={Privacy} />
-          <Route component={NotFound} />
-        </Switch>
+        {/* A new key means a new start, so an error on one page does not stay when the customer goes to another. */}
+        <PageBoundary key={page}>
+          <Switch>
+            <Route path="/" component={ProductBrowser} />
+            <Route path="/index.html" component={ProductBrowser} />
+            <Route path="/orders" component={Orders} />
+            <Route path="/privacy" component={Privacy} />
+            <Route component={NotFound} />
+          </Switch>
+        </PageBoundary>
       </main>
       <footer className="border-t border-zinc-200 px-6 py-4 text-sm text-zinc-600">
         <a href="https://github.com/emeraldleaf/nextaurora-aws" className="underline hover:text-zinc-900">

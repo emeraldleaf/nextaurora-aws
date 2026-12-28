@@ -55,3 +55,19 @@ it('says so when there is no page at the address, and asks the API for nothing',
   expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'See the products' })).toHaveAttribute('href', '/')
 })
+
+it('keeps the rest of the store when a page cannot be drawn, and lets the customer go to another', async () => {
+  // A price without a currency cannot be written down, and that error comes while the page is drawn.
+  const broken = { id: 'x', name: 'X', description: '', price: 1, currency: '', category: '', sellerId: 's', stockQuantity: 1, isAvailable: true }
+  server.use(http.get('/api/v1/products', () => HttpResponse.json([broken])))
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+  openStore('/')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on this page.')
+
+  await userEvent.click(screen.getByRole('link', { name: 'Your data' }))
+
+  expect(screen.getByRole('heading', { name: 'Your data' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})

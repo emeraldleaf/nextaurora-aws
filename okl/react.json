@@ -22,7 +22,7 @@
     "format a value that comes from the API",
     "the page is blank"
    ],
-   "found_by": "A test in this store with a product whose currency is empty, React 19.3 (2026-12-27)"
+   "found_by": "A test in this store with a product whose currency is empty, React 19.3 (2026-12-27; fixed in storefront/src/components/PageBoundary.tsx)"
   },
   {
    "key": "react_hooks_lint_all_rules",

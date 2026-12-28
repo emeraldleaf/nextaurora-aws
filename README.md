@@ -283,7 +283,7 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 | Unit | The product's own rules, with no database | 7 |
 | Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
 | Health | The API starts and answers without a database | 1 |
-| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, and the start of the page | 56 |
+| Store | What a customer sees and clicks, including a retry after no answer, a token that ran out, a reload, the start of the page, and a page that cannot be drawn | 57 |
 | Terraform, with made-up providers | The switches, what each module promises, and who may do what in AWS | 18 |
 
 Every pull request runs all of them, plus a security scan and a real `terraform plan`. After each deployment, the workflow calls the live API and opens the live store. No test signs in with a real Cognito account. That has to be checked by hand.

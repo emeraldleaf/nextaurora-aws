@@ -27,6 +27,7 @@ The pages customers see, in React and TypeScript. [Run it locally](../README.md#
 | TanStack Query holds everything that comes from the API. No component keeps a copy | A copy goes stale when the original is loaded again | One more library, instead of our own code for loading, repeating and refreshing |
 | No Redux or other store for shared state | The customer is the only thing that several pages share, and React's context is enough for one | Would need another look when there is a cart |
 | An Effect only for something outside React: a timer, the browser's storage and address, or a trip to Cognito. One more signs the customer out when the list of orders comes back refused | Anything else can be worked out while drawing, or belongs in the click | None |
+| An error while drawing stops at the page | React would otherwise remove the header too, and leave a white screen | A small class, because React has no hook for it |
 | Tokens stay in memory | Any script that gets into the page can read the browser's storage | A reload has to ask Cognito again. With real customers and payments, move the tokens to a server, behind a cookie that scripts cannot read |
 | Prices and totals are shown as the API sent them | A total worked out here could differ from what the order says | None |
 | All pages in one file of about 104 KB, compressed | Splitting would save little on four small pages | Split by page when one of them needs a large library |
