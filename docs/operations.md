@@ -4,13 +4,13 @@ An email from the alarm says that something failed. This page gets you from that
 
 ## An alarm email arrived
 
-1. Open the link to the dashboard in the email, and sign in to AWS. `terraform output dashboard_url` in `infra/app` prints it too.
+1. Open the link to the dashboard in the email, and sign in to AWS. `terraform output dashboard_url` in `infra/app` prints it too. It shows the last eight hours. For an older email, choose a time around the alarm at the top right.
 2. Look at **Latest errors**. Each row says which exception it was, for which address, and the ID of the request. A function that ran out of time leaves only `Lambda: timeout`, and [the second query](#requests-that-failed-without-an-exception) finds its request.
 3. Copy the `requestId` and look up [everything about that request](#follow-one-request). The stack trace names the file and the line.
 
 | Alarm | What it means | What to do |
 | --- | --- | --- |
-| `nextaurora-server-errors` | At least one request got a 5xx answer in the last five minutes | The steps above. If **Latest errors** is empty, the request never reached the code, and the second query finds it |
+| `nextaurora-server-errors` | At least one request got a 5xx answer in the last five minutes | The steps above. If **Latest errors** is empty for the time of the alarm, no exception was logged, and the second query finds the request |
 | `nextaurora-database-storage` | The database has less than 2 GB of disk left, of 20 | Raise `allocated_storage` in `infra/app/modules/database`. The store stays open meanwhile, but the disk can never be made smaller again. Then find out what grew |
 
 After a bad deployment, the quickest repair is a pull request that reverts it. The next deployment puts the old code back.
