@@ -64,10 +64,12 @@ internal static class Database
 
     // A function that freezes halfway through an order still holds its locks, and RDS would let it keep
     // them for 24 hours. After five seconds without a word, PostgreSQL ends the transaction and frees them.
+    // The last value counts, so a connection string can choose its own. Only the one for a developer's
+    // machine does: there, a transaction without a word is somebody looking at a breakpoint.
     private static string LimitStalls(string connectionString)
     {
         var builder = new NpgsqlConnectionStringBuilder(connectionString);
-        builder.Options = $"{builder.Options} -c idle_in_transaction_session_timeout=5000".TrimStart();
+        builder.Options = $"-c idle_in_transaction_session_timeout=5000 {builder.Options}".TrimEnd();
         return builder.ConnectionString;
     }
 }

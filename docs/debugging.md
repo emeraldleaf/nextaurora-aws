@@ -64,16 +64,11 @@ Place breakpoints on these lines, click **Order one**, and press `F5` to go from
 
 For a cancellation, start in `CancelAsync` in [CancelOrder.cs](../src/NextAurora.Orders/Features/CancelOrder.cs).
 
-### Five seconds inside a transaction
+### Ten minutes inside a transaction
 
-From `BeginTransactionAsync` to `CommitAsync`, the order holds a lock on its products. PostgreSQL ends a transaction that says nothing for five seconds, so that a frozen function cannot block other customers. It cannot tell a frozen function from you reading a variable.
+From `BeginTransactionAsync` to `CommitAsync`, the order holds a lock on its products. A transaction that says nothing for a while is ended by PostgreSQL, so that a frozen function cannot block other customers. On AWS that takes five seconds. On your machine it is ten minutes, because PostgreSQL cannot tell a frozen function from you reading a variable.
 
-So if you wait longer than that between those two lines, the next database call fails, and the API answers with a 500 error. Nothing is saved. The store then sends the same order again, up to two times, and your breakpoints stop the program again.
-
-This is what to do:
-
-- Look around for as long as you like before `BeginTransactionAsync`.
-- After it, use one breakpoint at a time: stop, look, and press `F5`. Every call to the database starts the five seconds again.
+If you do wait longer, the next database call fails, the API answers with a 500 error, and nothing is saved. The store then sends the same order again, so your breakpoints stop the program again.
 
 ## Look in the database
 
@@ -85,7 +80,7 @@ docker compose exec database psql -U postgres nextaurora -c 'SELECT "Id", "Total
 
 ## Debug a test
 
-Often faster than clicking. Open a test, such as `One_customer_cannot_take_everything` in [OrderEndpointTests.cs](../tests/NextAurora.Tests/OrderEndpointTests.cs), place breakpoints in it or in the code it calls, and choose **Debug Test** above its name. It uses a database of its own, so your local orders stay as they are. The five seconds count here too.
+Often faster than clicking. Open a test, such as `One_customer_cannot_take_everything` in [OrderEndpointTests.cs](../tests/NextAurora.Tests/OrderEndpointTests.cs), place breakpoints in it or in the code it calls, and choose **Debug Test** above its name. It uses a database of its own, so your local orders stay as they are. Tests keep the five seconds from AWS, so do not stop for long inside a transaction there.
 
 ## When it does not start
 

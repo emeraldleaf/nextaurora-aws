@@ -196,7 +196,7 @@
    "title": "A pause at a breakpoint inside a database transaction looks like a stalled client, and the idle limit ends it",
    "body": "why: idle_in_transaction_session_timeout counts the time between two statements, and PostgreSQL cannot tell a frozen program from a person reading a variable. With a limit of 5 seconds, a pause of 6.5 seconds after the stock was reserved made the next query fail with 25P03 (terminating connection due to idle-in-transaction timeout), and PlaceOrder answered 500. Everything was rolled back. The execution strategy did not run it again: the pause happened once although the next run would have worked. Each statement starts the time again, so stop, look and continue, or read what you need before the transaction begins. An API client that repeats a 500 makes the breakpoint stop again, which looks like a second click.",
    "symptom": "stepping slowly through a handler ends in a 500 and 25P03, and the same code works at full speed",
-   "fix": "look around before BeginTransaction, or give the limit a longer value on a developer's machine only",
+   "fix": "give the limit a longer value on a developer's machine only, in the local connection string: PostgreSQL uses the last -c, so the code puts its own value first",
    "aliases": [
     "idle_in_transaction_session_timeout",
     "25P03",
