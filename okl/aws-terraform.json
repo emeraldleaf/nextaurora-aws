@@ -1528,7 +1528,7 @@
    "triggers": [
     "search X-Ray by customer, session or request ID"
    ],
-   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-migration.html (read 2026-12-27). On AWS on 2026-12-28 (UTC), a filter on request_id found its trace. session_id is listed the same way, but no signed-in request had been traced yet"
+   "found_by": "https://docs.aws.amazon.com/xray/latest/devguide/xray-sdk-migration.html (read 2026-12-27). On AWS on 2026-12-28 (UTC), a filter on request_id found its trace, and one on session_id found both requests of a real customer's session"
   },
   {
    "key": "otel_aspnetcore_handled_exceptions_and_user_agent",
