@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using NextAurora.Catalog.Features;
 using Xunit;
 
@@ -78,9 +80,34 @@ public sealed class ProductEndpointTests(StoreFixture store) : IClassFixture<Sto
     [Fact]
     public async Task Get_returns_404_for_an_unknown_product()
     {
-        var response = await store.Client.GetAsync(new Uri($"{Products}/{Guid.NewGuid()}", UriKind.Relative));
+        var id = Guid.NewGuid();
+
+        var response = await store.Client.GetAsync(new Uri($"{Products}/{id}", UriKind.Relative));
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var line = store.Log.Should().ContainSingle(l => l.Message.Contains($"{id}", StringComparison.Ordinal) && l.Category.StartsWith("NextAurora", StringComparison.Ordinal)).Subject;
+        line.Message.Should().Be($"Product not found: {id}");
+        line.Level.Should().Be(LogLevel.Information);
+    }
+
+    // It is an exception in the code, but nothing failed, so it must not look like a failure in X-Ray.
+    [Fact]
+    public async Task An_unknown_product_is_no_failure_in_the_trace()
+    {
+        using var collector = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        await using var factory = new ApiFactory(store.ConnectionString, traceCollector: collector.Client.LocalEndPoint!.ToString());
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri($"{Products}/{Guid.NewGuid()}", UriKind.Relative));
+        request.Headers.Add("traceparent", "00-5759e988bd862e3fe1be46a994272793-53995c3f42cd8ad8-01");
+
+        (await client.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // The query comes first, and the request that it belongs to last.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        string trace;
+        do trace = TracingTests.Read(await collector.ReceiveAsync(timeout.Token));
+        while (!trace.Contains("GET /api/v1/products/{id:guid}", StringComparison.Ordinal));
+        trace.Should().NotContain("exception.stacktrace");
     }
 
     [Fact]

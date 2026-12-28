@@ -196,6 +196,7 @@ There are two folders because a deployment must not be able to change its own pe
 | `src/NextAurora.Api` | The web host. Adds each module, connects to the database, and starts the app, on Lambda or on your machine. Also holds the migrate function |
 | `src/NextAurora.Catalog` | The Catalog module: products, search and stock, in its own database schema |
 | `src/NextAurora.Orders` | The Orders module: placing, cancelling and listing orders, in its own database schema |
+| `src/NextAurora.Shared` | The two kinds of exception that every module can throw: "conflict" and "not found". Nothing else is shared |
 | `tests/NextAurora.Tests` | Tests that call the real API over a real PostgreSQL |
 | `storefront` | The store's pages: React and TypeScript, with their own tests. [Its README](storefront/README.md) explains how a click becomes an order, and why the code is the way it is |
 | `infra/bootstrap` | State bucket, GitHub OIDC provider, the two CI roles, and the permissions boundary for functions. Applied from a laptop |
@@ -215,7 +216,8 @@ src/NextAurora.Orders
 │   ├── GetOrders.cs     A short query, straight to what the page needs
 │   └── OrderDto.cs      What the API answers with, shared by the three above
 ├── Domain
-│   └── Order.cs         The rules of an order. Knows no database, no web and no other module
+│   ├── Order.cs         The rules of an order. Knows no database, no web and no other module
+│   └── OrderExceptions.cs   Why the store can refuse an order, with the text the customer reads
 └── Data                 The tables: the DbContext and its migrations
 ```
 
@@ -230,7 +232,7 @@ The rule is to pick the lightest thing that holds:
 | The same structure for every feature | Listing products is one query. Placing an order has locks, a transaction and an `Order` class | Each one is as complex as its job |
 | A pipeline for checks and transactions | Written out in the two slices that need each | A third or fourth copy would be the reason to share it |
 
-A request that cannot be done, such as an order for something sold out, is a normal answer here, so handlers return it. Exceptions are for bugs and outages.
+A request that cannot be done, such as an order for something sold out, throws an exception of its own, such as `OutOfStockException`. [One handler](src/NextAurora.Api/GlobalExceptionHandler.cs) turns every exception into an answer and logs it once. A refusal is a 409 or a 404 and an ordinary log line. Anything unexpected is a 500, an error in the log and an email. [How the store tells you what happened](docs/observability.md#errors-are-handled-in-one-place) shows the code.
 
 ### The modules
 
@@ -284,9 +286,9 @@ Most tests call the real API over a real PostgreSQL 18, which [Testcontainers](h
 
 | Kind | What it proves | Tests |
 | --- | --- | --- |
-| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything | 43 |
+| Integration, on a real PostgreSQL | Customers racing for the last item, repeated and cancelled orders, a dead connection, an order that freezes while it holds a lock, one customer asking for another's order, one customer trying to take everything, a refusal that must not look like a failure | 45 |
 | Unit | The product's own rules, with no database | 7 |
-| Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web | 5 |
+| Architecture | Modules stay behind their front doors, and domain code knows nothing about the database or the web, and only the exceptions are shared | 6 |
 | Health | The API starts and answers without a database | 1 |
 | Logging | An exception is logged once, under the ID the customer sees, and the customer learns nothing else | 3 |
 | Sessions | An error is in the session it happened in, a visitor has no session, a reload stays in it, and nobody can write into somebody else's | 21 |

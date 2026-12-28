@@ -359,6 +359,23 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
         (await ListAsync(_customer)).Should().ContainSingle().Which.CancelledAt.Should().BeNull();
     }
 
+    [Fact]
+    public async Task A_caller_who_does_not_ask_for_JSON_is_still_refused_and_not_failed()
+    {
+        var product = await store.AddProductAsync("Sold out", stock: 0);
+        using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"/api/v1/orders/{Guid.NewGuid()}", UriKind.Relative))
+        {
+            Content = JsonContent.Create(new { lines = new[] { new { productId = product.Id, quantity = 1 } } }),
+        };
+        request.Headers.Add(ApiFactory.CustomerHeader, _customer);
+        request.Headers.Add("Accept", "text/html");
+
+        var response = await store.Client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("no longer available");
+    }
+
     // The first answer got lost, the customer cancelled the order from the list, and then clicked again.
     [Fact]
     public async Task A_late_copy_of_a_cancelled_order_does_not_bring_it_back()
@@ -388,8 +405,11 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
 
         store.Log.Select(l => l.Message).Where(m => m.Contains($"{id}", StringComparison.Ordinal) && m.StartsWith("Order ", StringComparison.Ordinal))
             .Should().Equal($"Order placed: {id} for 19.98 USD", $"Order repeated: {id} was already placed, so nothing changed", $"Order cancelled: {id}");
-        store.Log.Should().ContainSingle(l => l.Message.StartsWith($"Order refused: {refused} because: ", StringComparison.Ordinal))
-            .Which.Level.Should().Be(LogLevel.Information);
+        // Refused is not broken: one line without a stack trace, and no error that somebody would look into.
+        var line = store.Log.Should().ContainSingle(l => l.Message.StartsWith($"Order refused: {refused} because: ", StringComparison.Ordinal)).Subject;
+        line.Level.Should().Be(LogLevel.Information);
+        line.Exception.Should().BeNull();
+        store.Log.Should().NotContain(l => l.Level >= LogLevel.Error && string.Equals(l.RequestId, line.RequestId, StringComparison.Ordinal));
         store.Log.Should().NotContain(l => l.Message.Contains(_customer, StringComparison.Ordinal));
     }
 

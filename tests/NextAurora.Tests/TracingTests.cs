@@ -65,7 +65,7 @@ public class TracingTests
 
     // A line about the format, the letters T1S for "sampled", and the trace in OpenTelemetry's own format. Every
     // byte becomes one character, so that both its texts and its IDs can be searched.
-    private static string Read(UdpReceiveResult received)
+    internal static string Read(UdpReceiveResult received)
     {
         const string start = "{\"format\":\"json\",\"version\":1}\nT1S";
         var message = Encoding.ASCII.GetString(received.Buffer);

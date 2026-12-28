@@ -22,6 +22,8 @@ builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = 
 });
 builder.Logging.Configure(options => options.ActivityTrackingOptions = ActivityTrackingOptions.None);
 
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
 // A request that cannot be read, such as ?page=abc, is the caller's mistake: a 400. On a developer's machine
 // .NET would throw instead, and the handler below would turn that into a 500 that AWS never gives.
 builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
@@ -43,11 +45,10 @@ if (app.Environment.IsDevelopment())
     });
 }
 
+// The order matters: each one sees what the ones below it did. So every line has the session on it, and the
+// request's own line has the answer that GlobalExceptionHandler chose.
 app.UseCustomerSession();
-
-// The one place that catches every exception nobody else did. It writes it to the log with its stack
-// trace, and answers 500, which sets off the alarm. So code below this only catches what it can do
-// something about, such as trying again. Catching more would log an error twice, or hide it.
+app.UseRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 

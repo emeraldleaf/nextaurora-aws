@@ -3,6 +3,7 @@
     <Project Path="src/NextAurora.Api/NextAurora.Api.csproj" />
     <Project Path="src/NextAurora.Catalog/NextAurora.Catalog.csproj" />
     <Project Path="src/NextAurora.Orders/NextAurora.Orders.csproj" />
+    <Project Path="src/NextAurora.Shared/NextAurora.Shared.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/NextAurora.Tests/NextAurora.Tests.csproj" />

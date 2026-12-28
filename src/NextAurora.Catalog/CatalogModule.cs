@@ -35,7 +35,7 @@ public static class CatalogModule
             Results.Ok(await handler.HandleAsync(new Paging(page, pageSize), ct)));
 
         products.MapGet("/{id:guid}", async (Guid id, GetProductByIdHandler handler, CancellationToken ct) =>
-            await handler.HandleAsync(id, ct) is { } product ? Results.Ok(product) : Results.NotFound());
+            Results.Ok(await handler.HandleAsync(id, ct)));
 
         products.MapGet("/search", async (string query, SearchProductsHandler handler, CancellationToken ct, int page = 1, int pageSize = Paging.DefaultSize) =>
             SearchProductsHandler.FindProblem(query) is { } problem

@@ -32,32 +32,27 @@ internal sealed record PlaceOrderRequest(IReadOnlyList<PlaceOrderLine?>? Lines)
 
 internal sealed record PlaceOrderLine(Guid ProductId, int Quantity);
 
-/// <summary>The order, or why it conflicts with the store as it is now.</summary>
-internal sealed record PlaceOrderResult(OrderDto? Order, string? Conflict = null);
-
 internal sealed partial class PlaceOrderHandler(OrdersDbContext context, ICatalogStock stock, ILogger<PlaceOrderHandler> logger)
 {
     /// <summary>
     /// Takes the stock and saves the order in one transaction, so there is never one without the other.
     /// </summary>
-    public async Task<PlaceOrderResult> HandleAsync(Guid id, string customerId, PlaceOrderRequest request, CancellationToken ct)
+    /// <exception cref="NextAurora.Shared.ConflictException">The order does not fit the store as it is now. Then nothing changed.</exception>
+    public Task<OrderDto> HandleAsync(Guid id, string customerId, PlaceOrderRequest request, CancellationToken ct)
     {
         var quantities = request.Lines!.ToDictionary(l => l!.ProductId, l => l!.Quantity);
 
         // When a connection dies, everything in here runs again from the start, in a new transaction.
-        var result = await context.Database.CreateExecutionStrategy().ExecuteAsync(
+        return context.Database.CreateExecutionStrategy().ExecuteAsync(
             token => PlaceAsync(id, customerId, quantities, token), ct);
-
-        // A refusal is a normal answer and not an error, so it does not set off the alarm.
-        if (result.Conflict is { } reason) LogRefused(id, reason);
-        return result;
     }
 
-    private async Task<PlaceOrderResult> PlaceAsync(Guid id, string customerId, Dictionary<Guid, int> quantities, CancellationToken ct)
+    private async Task<OrderDto> PlaceAsync(Guid id, string customerId, Dictionary<Guid, int> quantities, CancellationToken ct)
     {
         context.ChangeTracker.Clear();
 
-        // Leaving this method without a commit undoes everything, including the stock.
+        // Leaving this method without a commit undoes everything, including the stock. An
+        // exception does that too.
         await using var transaction = await context.Database.BeginTransactionAsync(ct);
         var products = await stock.ReserveAsync(quantities, transaction.GetDbTransaction(), ct);
 
@@ -65,28 +60,23 @@ internal sealed partial class PlaceOrderHandler(OrdersDbContext context, ICatalo
         // the first one's products above, and by now the first is saved.
         if (await context.Orders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, ct) is { } earlier)
         {
-            if (!IsSame(earlier, customerId, quantities)) return IdIsTaken;
+            if (!IsSame(earlier, customerId, quantities)) throw new OrderIdTakenException(id);
 
             // A late retry must not look like a new order. The store then uses a new ID for the next one.
-            if (earlier.CancelledAt is not null) return new(null, "You cancelled this order. To have it after all, order again.");
+            if (earlier.CancelledAt is not null) throw new OrderCancelledException(id);
 
             LogRepeated(id);
-            return new(OrderDto.From(earlier));
+            return OrderDto.From(earlier);
         }
 
-        if (products is null)
-        {
-            return new(null, "A product in this order is no longer available in that quantity.");
-        }
+        // Only now, and not already in Catalog: a second click on the last one is the same order, not a sold-out one.
+        if (products is null) throw new OutOfStockException(id);
 
-        if (products.Select(p => p.Currency).Distinct(StringComparer.Ordinal).Count() > 1)
-        {
-            return new(null, "An order can only hold products with prices in the same currency.");
-        }
+        if (products.Select(p => p.Currency).Distinct(StringComparer.Ordinal).Count() > 1) throw new MixedCurrenciesException(id);
 
         if (await FindOverLimitAsync(customerId, products, ct) is { } tooMany)
         {
-            return new(null, $"You can have {PlaceOrderRequest.MaxPerCustomer} of {tooMany.Name} at most, counting all your open orders.");
+            throw new OverLimitException(id, tooMany.Name, PlaceOrderRequest.MaxPerCustomer);
         }
 
         var order = Order.Place(id, customerId, products[0].Currency,
@@ -100,12 +90,12 @@ internal sealed partial class PlaceOrderHandler(OrdersDbContext context, ICatalo
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             // Two orders with one ID at the same moment, for different products.
-            return IdIsTaken;
+            throw new OrderIdTakenException(id, e);
         }
 
         await transaction.CommitAsync(ct);
         LogPlaced(id, order.Total, order.Currency);
-        return new(OrderDto.From(order));
+        return OrderDto.From(order);
     }
 
     // Call this only after the stock is reserved. Another order for the same product then waits for this
@@ -124,8 +114,6 @@ internal sealed partial class PlaceOrderHandler(OrdersDbContext context, ICatalo
         return products.FirstOrDefault(p => alreadyOrdered.GetValueOrDefault(p.Id) + p.Quantity > PlaceOrderRequest.MaxPerCustomer);
     }
 
-    private static PlaceOrderResult IdIsTaken => new(null, "Another order already has this ID.");
-
     private static bool IsSame(Order order, string customerId, Dictionary<Guid, int> quantities) =>
         string.Equals(order.CustomerId, customerId, StringComparison.Ordinal)
         && order.Lines.Count == quantities.Count
@@ -138,7 +126,4 @@ internal sealed partial class PlaceOrderHandler(OrdersDbContext context, ICatalo
 
     [LoggerMessage(LogLevel.Information, "Order repeated: {OrderId} was already placed, so nothing changed")]
     private partial void LogRepeated(Guid orderId);
-
-    [LoggerMessage(LogLevel.Information, "Order refused: {OrderId} because: {Reason}")]
-    private partial void LogRefused(Guid orderId, string reason);
 }

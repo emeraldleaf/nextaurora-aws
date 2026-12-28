@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using NetArchTest.Rules;
 using NextAurora.Catalog;
 using NextAurora.Orders;
+using NextAurora.Shared;
 using Xunit;
 
 namespace NextAurora.Tests;
@@ -40,6 +41,12 @@ public class ModuleBoundaryTests
 
         result.IsSuccessful.Should().BeTrue(because: string.Join(", ", result.FailingTypeNames ?? []));
     }
+
+    // A shared project tends to collect everything that has no better place. This one has a single job.
+    [Fact]
+    public void Modules_share_only_the_kinds_of_exception() =>
+        typeof(StoreException).Assembly.GetExportedTypes().Should().BeEquivalentTo(
+            [typeof(StoreException), typeof(ConflictException), typeof(NotFoundException)]);
 
     [Fact]
     public void Catalog_does_not_know_about_Orders() =>

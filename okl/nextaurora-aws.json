@@ -127,24 +127,28 @@
    "fix": "list what each role gains and on which resources, then wait for a yes before terraform apply"
   },
   {
-   "key": "expected_problems_are_answers",
+   "key": "expected_problems_are_exceptions",
    "type": "Decision",
    "scope": "repo:nextaurora-aws",
    "repo": "nextaurora-aws",
    "tags": "dotnet,method",
-   "title": "Handlers return an expected problem as an answer; exceptions are for bugs and outages",
-   "body": "why: being sold out, sending an order twice or asking for an order that is not there are normal in a store, and the route has to turn each into its own status code. PlaceOrder returns a PlaceOrderResult with the reason, CancelOrder returns null for an order that is not this customer's, and a request's own FindProblem returns the text for a 400. The older NextAurora throws at the handler and translates in one global handler. Either works, but mixing them does not, so all slices here do it this way. Domain classes still throw when code breaks a rule that the handler should have checked. Rejected: a general Result<T> type, because one small record per slice that needs it is enough.",
+   "title": "An expected problem is an exception of its own; GlobalExceptionHandler answers and logs it once",
+   "body": "why: this is the owner's usual way, handlers then return only the good answer, and one place decides on the status code and the log level. A module throws a ConflictException (409) or a NotFoundException (404) from NextAurora.Shared; anything else is a 500 with an error in the log. Until December 2026 handlers returned the reason instead. Either works, but mixing them does not. What it costs: a signature does not show that a method can refuse, so say it in an exception comment and test each refusal. Two things stay as they are on purpose. A request that makes no sense gets its 400 from FindProblem in the route. And ICatalogStock.ReserveAsync returns null when the stock is short, because PlaceOrder must look for an earlier copy of the same order before it may refuse; thrown inside Catalog, a second click on the last item would be told it is sold out. Do not add a catch that only logs and rethrows, do not record a StoreException as a failure in X-Ray, and keep the line 'Order refused: ' because the dashboard counts it.",
    "aliases": [
     "Result<T>",
     "exceptions as control flow",
-    "error handling style"
+    "error handling style",
+    "GlobalExceptionHandler",
+    "IExceptionHandler"
    ],
    "triggers": [
     "add a handler that can refuse a request",
     "return 409 or 404 from a slice",
-    "should this throw or return an error"
+    "should this throw or return an error",
+    "add a try and catch that logs",
+    "throw from ReserveAsync when the stock is short"
    ],
-   "found_by": "Comparison with the owner's vertical slice practice; src/NextAurora.Orders/Features/PlaceOrder.cs (2026-12-27)"
+   "found_by": "The owner's decision; src/NextAurora.Api/GlobalExceptionHandler.cs, and five breaks on purpose that the tests caught (2026-12-27)"
   },
   {
    "key": "dependabot_alerts_miss_central_versions",
@@ -208,6 +212,30 @@
     "set idle_in_transaction_session_timeout"
    ],
    "found_by": "A 6.5 second delay after ReserveAsync in PlaceOrder.cs, against a real PostgreSQL (2026-12-27)"
+  },
+  {
+   "key": "exception_handler_always_answers",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "dotnet,method",
+   "title": "An IExceptionHandler in .NET 10 logs by itself, writes its answer whatever the caller accepts, and returns true",
+   "body": "why: since .NET 10 the exception middleware writes no log line and no metric for an exception that an IExceptionHandler has handled, so a handler that returns true has to log, and one that logs does it exactly once. In .NET 8 and 9 the middleware always logged as well. The second trap is IProblemDetailsService.TryWriteAsync: it returns false when the caller's Accept header has no JSON in it, such as text/html. A handler that passes this false on tells the middleware that nobody handled the exception, and a 409 becomes a 500 with an error in the log and an alarm. Results.Problem(detail, statusCode: status).ExecuteAsync(httpContext) writes the answer in every case. What CustomizeProblemDetails adds, such as a request ID, is then only in the answers to callers that accept JSON.",
+   "symptom": "a refused request is a 409 from the app and a 500 when the same address is opened in a browser, or an exception is in the log twice or not at all after an upgrade to .NET 10",
+   "fix": "log in the handler, answer with Results.Problem(...).ExecuteAsync(httpContext), return true, and test a refusal with Accept: text/html. ExceptionHandlerOptions.SuppressDiagnosticsCallback brings the old log lines back",
+   "aliases": [
+    "IExceptionHandler",
+    "TryHandleAsync",
+    "IProblemDetailsService.TryWriteAsync",
+    "SuppressDiagnosticsCallback"
+   ],
+   "triggers": [
+    "write a global exception handler",
+    "upgrade to .NET 10",
+    "map exceptions to ProblemDetails",
+    "an exception is logged twice"
+   ],
+   "found_by": "The source of ExceptionHandlerMiddleware in .NET 10; OrderEndpointTests.A_caller_who_does_not_ask_for_JSON_is_still_refused_and_not_failed (2026-12-27)"
   }
  ],
  "edges": []

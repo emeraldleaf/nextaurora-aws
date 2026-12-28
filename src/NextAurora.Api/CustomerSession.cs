@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Security.Claims;
 
@@ -38,18 +37,12 @@ internal static partial class CustomerSession
 
             using (BeginSession(logger, context.User.FindFirstValue("sub")!, sessionId))
             {
-                var started = Stopwatch.GetTimestamp();
                 await next(context);
-
-                // An event writes a line of its own, which says more than this one.
-                if (!context.Request.Path.StartsWithSegments(EventsPath, StringComparison.Ordinal))
-                {
-                    LogRequest(logger, context.Request.Method, context.Request.Path, context.Response.StatusCode,
-                        (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                }
             }
         });
     }
+
+    public static bool IsEvent(HttpRequest request) => request.Path.StartsWithSegments(EventsPath, StringComparison.Ordinal);
 
     /// <summary>What only the browser knows: when somebody arrives or leaves, and which errors they saw.</summary>
     public static IEndpointRouteBuilder MapSessionEvents(this IEndpointRouteBuilder app)
@@ -96,9 +89,6 @@ internal static partial class CustomerSession
         && value <= DateTimeOffset.MaxValue.ToUnixTimeSeconds()
             ? DateTimeOffset.FromUnixTimeSeconds(value)
             : null;
-
-    [LoggerMessage(LogLevel.Information, "{Method} {Path} answered {Status} in {ElapsedMs} ms")]
-    private static partial void LogRequest(ILogger logger, string method, string path, int status, long elapsedMs);
 
     [LoggerMessage(LogLevel.Information, "Customer signed in")]
     private static partial void LogSignedIn(ILogger logger);

@@ -5,8 +5,8 @@ A customer calls: "I tried to order, and it did not work." This page shows how t
 | Question | What answers it | Code |
 | --- | --- | --- |
 | What happened to this request? | [One ID](#one-id-for-each-request) on every log line, in the answer and on the customer's screen | [RequestId.cs](../src/NextAurora.Api/RequestId.cs) |
-| What went wrong in the code? | [One place](#errors-are-caught-in-one-place) that logs every unexpected exception, once | [Program.cs](../src/NextAurora.Api/Program.cs) |
-| What did this customer go through? | [Their session](#a-customers-session), from signing in to signing out | [CustomerSession.cs](../src/NextAurora.Api/CustomerSession.cs) |
+| What went wrong in the code? | [One place](#errors-are-handled-in-one-place) that handles every exception and logs it once | [GlobalExceptionHandler.cs](../src/NextAurora.Api/GlobalExceptionHandler.cs) |
+| What did this customer go through? | [Their session](#a-customers-session), from signing in to signing out | [CustomerSession.cs](../src/NextAurora.Api/CustomerSession.cs), [RequestLogging.cs](../src/NextAurora.Api/RequestLogging.cs) |
 | Where did the time go? | [A trace](#how-a-request-gets-to-x-ray) in AWS X-Ray, as a timeline | [Tracing.cs](../src/NextAurora.Api/Tracing.cs) |
 | Does somebody have to look? | No. [An alarm](#somebody-hears-about-it) emails the owner | [alarm](../infra/app/modules/alarm/main.tf) |
 
@@ -76,17 +76,21 @@ throw new ApiError(response.status, problem?.detail, response.headers.get('apigw
 
 So one search with the ID from a customer's screen finds everything in both logs.
 
-## Errors are caught in one place
+## Errors are handled in one place
 
-There are few `try` and `catch` blocks in this code, on purpose. What to do depends on what kind of problem it is.
+Code that cannot go on throws an exception. One class, [GlobalExceptionHandler.cs](../src/NextAurora.Api/GlobalExceptionHandler.cs), decides what the caller gets and how serious it is, and logs it once. So there are few `try` and `catch` blocks in this code, on purpose.
 
-**A customer asks for something that is not possible.** This is no exception. The handler returns the reason, and the customer reads it on the page:
+**A customer asks for something that is not possible.** Each reason has an exception of its own, with the text that the customer reads:
 
 ```csharp
-if (products is null)
-{
-    return new(null, "A product in this order is no longer available in that quantity.");
-}
+internal sealed class OutOfStockException(Guid orderId)
+    : ConflictException("Order", orderId, "A product in this order is no longer available in that quantity.");
+```
+
+The code that notices it throws, and does not have to know about status codes. The transaction ends without a commit, so nothing has changed:
+
+```csharp
+if (products is null) throw new OutOfStockException(id);
 ```
 
 **The code can repair it.** Only then is there a `catch`, and it names the one error it knows how to deal with. Everything else passes by:
@@ -95,32 +99,47 @@ if (products is null)
 catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
 {
     // Two orders with one ID at the same moment, for different products.
-    return IdIsTaken;
+    throw new OrderIdTakenException(id, e);
 }
 ```
 
 A connection that breaks is also repaired. Entity Framework runs the whole transaction again, up to two more times.
 
-**Anything else is a bug or an outage.** It falls through to the one handler, which is a few lines in `Program.cs`:
+**Anything else is a bug or an outage.** The handler tells the three apart by their type:
 
 ```csharp
-builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = context =>
+var (status, detail) = exception switch
 {
-    context.ProblemDetails.Extensions.Remove("traceId");
-    context.ProblemDetails.Extensions["requestId"] = context.HttpContext.TraceIdentifier;
-});
-// …
-app.UseCustomerSession();
-app.UseExceptionHandler();
+    ConflictException => (StatusCodes.Status409Conflict, exception.Message),
+    NotFoundException => (StatusCodes.Status404NotFound, exception.Message),
+    // A bug or an outage. Its message can give away how the store is built, so it stays in the log.
+    _ => (StatusCodes.Status500InternalServerError, null),
+};
 ```
 
-It writes the exception to the log with its stack trace, and answers 500. The caller gets the request's ID and nothing about the cause, because an error message can give away how the app is built:
+| Exception | The caller gets | The log gets | Alarm |
+| --- | --- | --- | --- |
+| `ConflictException` | 409 and the reason | `Order refused: … because: …`, as information | No |
+| `NotFoundException` | 404 | `Order not found: …`, as information | No |
+| Any other | 500 and the request's ID | `PUT /api/v1/orders/… failed`, as an error, with the stack trace | Yes |
+
+So a sold-out product does not look like a failure in the log or in X-Ray, and wakes nobody up. This is all the caller learns about a bug:
 
 ```json
 { "type": "https://tools.ietf.org/html/rfc9110#section-15.6.1", "title": "An error occurred while processing your request.", "status": 500, "requestId": "JEgLqipKiYcEMLQ=" }
 ```
 
-The order of the last two lines matters. The session comes first, so the exception is logged as part of it.
+**The order matters.** Three lines in `Program.cs` go around every request, and each one sees what the ones below it did:
+
+```csharp
+app.UseCustomerSession();
+app.UseRequestLogging();
+app.UseExceptionHandler();
+```
+
+The session comes first, so it is on every line, also on the one about an exception. The request's own line is written outside the exception handler, so it has the answer that the customer really got.
+
+**What it costs.** An exception takes more time than returning a value: microseconds, in a request that spends milliseconds in the database. And a method's signature does not show that it can refuse. For that there is a comment on the method, and a test for each refusal.
 
 **Why not a `try` in every method?** A `catch` that logs and throws again writes the same error at every level. One that logs and carries on hides it: the customer gets a wrong answer, and no alarm goes off.
 
@@ -175,12 +194,11 @@ A few lines around every request put it on everything that is logged inside, als
 ```csharp
 using (BeginSession(logger, context.User.FindFirstValue("sub")!, sessionId))
 {
-    var started = Stopwatch.GetTimestamp();
     await next(context);
-    // … and, unless it was one of the events below:
-    LogRequest(logger, context.Request.Method, context.Request.Path, context.Response.StatusCode, …);
 }
 ```
+
+[RequestLogging.cs](../src/NextAurora.Api/RequestLogging.cs) then adds one line for each request of a signed-in customer, except for the events below: what they asked for, the answer, and how long it took. It never logs what was in the request.
 
 ### What only the browser knows
 
@@ -309,10 +327,10 @@ request.SetTag("session_id", CustomerSession.FindId(context));
 request.SetTag("aws.xray.annotations", SearchTerms);
 ```
 
-An exception goes along as well. OpenTelemetry has an option for that, but it misses the ones that our handler has already answered, so the app adds them itself:
+An exception goes along as well. OpenTelemetry has an option for that, but it misses the ones that our handler has already answered, so the app adds them itself. `StoreException` is what the two kinds of refusal have in common, and a refusal is no failure:
 
 ```csharp
-if (context.Features.Get<IExceptionHandlerFeature>() is { Error: var error }) request.AddException(error);
+if (context.Features.Get<IExceptionHandlerFeature>() is { Error: not StoreException and var error }) request.AddException(error);
 ```
 
 **5. The function is allowed to send it.** That takes two permissions, in the function's own policy and in the boundary above it. They can add traces, and not read any:
@@ -328,7 +346,7 @@ if (context.Features.Get<IExceptionHandlerFeature>() is { Error: var error }) re
 
 ### What is in a trace
 
-The SQL of each query, but never its values: `SET "StockQuantity" = @p0`, and not how many. An exception is there with its stack trace, and so are the IDs of the request and the session. There is no email address, no IP address, and not which browser it was. X-Ray keeps a trace for 30 days.
+The SQL of each query, but never its values: `SET "StockQuantity" = @p0`, and not how many. An exception from a bug or an outage is there with its stack trace, and so are the IDs of the request and the session. There is no email address, no IP address, and not which browser it was. X-Ray keeps a trace for 30 days.
 
 ### What it costs, and how to turn it off
 
@@ -357,6 +375,8 @@ A refused order is a 409, so it wakes nobody up. An error that only happened in 
 | --- | --- |
 | [TracingTests.cs](../tests/NextAurora.Tests/TracingTests.cs) | A traced request arrives at the collector with its IDs and its exception, and one that Lambda does not trace sends nothing |
 | [LoggingTests.cs](../tests/NextAurora.Tests/LoggingTests.cs) | An exception is logged once, under the ID that the customer sees, and the answer gives nothing away |
+| [OrderEndpointTests.cs](../tests/NextAurora.Tests/OrderEndpointTests.cs) | A refused order is a 409 with its reason and one ordinary log line, and no error |
+| [ProductEndpointTests.cs](../tests/NextAurora.Tests/ProductEndpointTests.cs) | A product that does not exist is a 404, and no failure in X-Ray |
 | [CustomerSessionTests.cs](../tests/NextAurora.Tests/CustomerSessionTests.cs) | An error belongs to the session it happened in. A visitor has none. A reload stays in the session. The browser cannot make up events, write into somebody else's session or fill the log |
 | [CognitoCustomer.test.tsx](../storefront/src/customer/CognitoCustomer.test.tsx) | Signing in and out is reported once. A reload or a renewed token is not a new sign-in, and stays in the same session |
 | [Ordering.test.tsx](../storefront/src/components/Ordering.test.tsx) | An error is reported once, and a failing report does not get in the customer's way |

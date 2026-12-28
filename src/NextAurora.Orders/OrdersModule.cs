@@ -47,15 +47,11 @@ public static class OrdersModule
                 return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var result = await handler.HandleAsync(id, user.FindFirstValue(CustomerIdClaim)!, request, ct);
-            return result.Order is { } order
-                ? Results.Ok(order)
-                : Results.Problem(result.Conflict, statusCode: StatusCodes.Status409Conflict);
+            return Results.Ok(await handler.HandleAsync(id, user.FindFirstValue(CustomerIdClaim)!, request, ct));
         });
 
-        // Another customer's order gets the same answer as one that does not exist.
         orders.MapPost("/{id:guid}/cancel", async (Guid id, ClaimsPrincipal user, CancelOrderHandler handler, CancellationToken ct) =>
-            await handler.HandleAsync(id, user.FindFirstValue(CustomerIdClaim)!, ct) is { } order ? Results.Ok(order) : Results.NotFound());
+            Results.Ok(await handler.HandleAsync(id, user.FindFirstValue(CustomerIdClaim)!, ct)));
 
         return app;
     }

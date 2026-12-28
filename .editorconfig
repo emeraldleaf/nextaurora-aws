@@ -133,6 +133,8 @@ trim_trailing_whitespace = false
 
 [*.cs]
 dotnet_diagnostic.CA1812.severity = none       # Internal classes are created by dependency injection
+dotnet_diagnostic.CA1032.severity = none       # Exceptions without their details. Ours always say what was refused
+dotnet_diagnostic.RCS1194.severity = none      # The same rule in Roslynator
 
 [tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none       # Underscores in test names

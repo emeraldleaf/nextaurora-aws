@@ -55,9 +55,10 @@ Each line is JSON, with a field of its own for every value, so a query can filte
 | --- | --- |
 | `Order placed: {OrderId} for {Total} {Currency}` | The order is saved |
 | `Order repeated: {OrderId} was already placed, so nothing changed` | A second click, or a retry after a lost answer |
-| `Order refused: {OrderId} because: {Reason}` | Sold out, over the limit, or an ID that was used before. A normal answer, so no alarm |
+| `{Subject} refused: {Id} because: {Reason}`, such as `Order refused: …` | Sold out, over the limit, prices in two currencies, or an ID that was used before. A normal answer, so no alarm |
 | `Order cancelled: {OrderId}` | The stock is back |
-| `An unhandled exception has occurred…`, with the exception and its stack trace | The caller got a 500, and the alarm goes off |
+| `{Subject} not found: {Id}`, such as `Order not found: …` | Somebody asked for one that is not there, or not theirs. The caller got a 404, and there is no alarm |
+| `{Method} {Path} failed`, with the exception and its stack trace | The caller got a 500, and the alarm goes off |
 | `Customer signed in`, `… loaded the page again…`, `… signed out` | The store reports it, because it happens on Cognito's pages |
 | `Customer saw an error: {Detail}` | An Error ID was on their screen, or a page could not be drawn |
 | `{Method} {Path} answered {Status} in {ElapsedMs} ms` | A signed-in customer's request about their orders. Requests for products are public, so nobody knows who sent them |
@@ -99,13 +100,14 @@ filter Message like "PUT-THE-ORDER-ID-HERE" or Scopes.0.RequestPath like "PUT-TH
 
 [How the store tells you what happened](observability.md) has the code for this.
 
-There are few `try` and `catch` blocks in this code, and that is on purpose. One place catches everything that nobody expected: `UseExceptionHandler` in [Program.cs](../src/NextAurora.Api/Program.cs). It logs the exception once, answers 500 with nothing but the request's ID, and that answer sets off the alarm. A `catch` that only logs and throws again would write the same error twice, and one that logs and carries on would hide it.
+There are few `try` and `catch` blocks in this code, and that is on purpose. Every exception that nobody caught ends in one place, [GlobalExceptionHandler.cs](../src/NextAurora.Api/GlobalExceptionHandler.cs). It decides what the caller gets, and logs it once. For a bug or an outage, the answer is a 500 with nothing but the request's ID, and that sets off the alarm. A `catch` that only logs and throws again would write the same error twice, and one that logs and carries on would hide it.
 
 | What happens | Who deals with it |
 | --- | --- |
-| Something a customer can do, such as ordering what is sold out | No exception. The handler returns the reason, and the caller gets a 4xx |
-| Something the code can repair, such as a broken connection, or two requests with one new order ID | It is caught right there, and tried again or answered |
-| Anything else is a bug or an outage | The one handler: log, 500, alarm |
+| Something a customer can do, such as ordering what is sold out | The code throws an exception of its own, such as `OutOfStockException`. `GlobalExceptionHandler` answers with a 409 or a 404 and the reason, and logs one ordinary line |
+| A request that makes no sense, such as an order for nothing | The route answers 400 with the reason, before the database is asked anything |
+| Something the code can repair, such as a broken connection, or two requests with one new order ID | It is caught right there, and tried again or turned into a refusal |
+| Anything else is a bug or an outage | `GlobalExceptionHandler`: an error in the log, 500, alarm |
 | The function crashes or runs out of time, so that no code of ours can run | API Gateway counts the 5xx, so the alarm still goes off |
 
 ## Not here

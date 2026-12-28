@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../NextAurora.Catalog/NextAurora.Catalog.csproj" />
+    <ProjectReference Include="../NextAurora.Shared/NextAurora.Shared.csproj" />
   </ItemGroup>
 
   <ItemGroup>

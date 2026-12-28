@@ -2,6 +2,7 @@ using System.Diagnostics;
 using AWS.Distro.OpenTelemetry.Exporter.Xray.Udp;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Features;
+using NextAurora.Shared;
 using OpenTelemetry;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -51,8 +52,9 @@ internal static class Tracing
         // Which browser it was says something about a person, and nothing about where the time went.
         request.SetTag("user_agent.original", null);
 
-        // The library's own option for this misses an exception that our handler has already answered.
-        if (context.Features.Get<IExceptionHandlerFeature>() is { Error: var error }) request.AddException(error);
+        // The library's own option for this misses an exception that our handler has already answered. A
+        // refused order is an exception too, but nothing failed there.
+        if (context.Features.Get<IExceptionHandlerFeature>() is { Error: not StoreException and var error }) request.AddException(error);
     }
 
     /// <summary>
