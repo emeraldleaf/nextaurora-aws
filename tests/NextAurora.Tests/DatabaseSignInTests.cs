@@ -1,8 +1,11 @@
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Amazon.Runtime;
 using Amazon.SecretsManager;
 using Amazon.SecretsManager.Model;
 using AwesomeAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NextAurora.Api;
 using Npgsql;
 using Xunit;
@@ -78,6 +81,27 @@ public sealed class DatabaseSignInTests(StoreFixture store) : IClassFixture<Stor
 
         await using var command = database.CreateCommand("SHOW idle_in_transaction_session_timeout");
         (await command.ExecuteScalarAsync()).Should().Be("5s");
+    }
+
+    // Without these two settings the API would talk to any server that answers under the database's name. No other
+    // test would notice, because the PostgreSQL in the container has no certificate.
+    [Fact]
+    public async Task On_AWS_the_server_has_to_prove_that_it_is_the_database()
+    {
+        var settings = new Dictionary<string, string?>(StringComparer.Ordinal) { ["Database:Host"] = "db.example.com", ["Database:SecretArn"] = SecretArn };
+        using var secrets = new FakeSecrets();
+        await using var services = new ServiceCollection()
+            .AddDatabase(new ConfigurationBuilder().AddInMemoryCollection(settings).Build())
+            .AddSingleton<IAmazonSecretsManager>(secrets)
+            .BuildServiceProvider();
+
+        var connection = new NpgsqlConnectionStringBuilder(services.GetRequiredService<NpgsqlDataSource>().ConnectionString);
+
+        connection.Host.Should().Be("db.example.com");
+        connection.SslMode.Should().Be(SslMode.VerifyFull);
+        var trusted = new X509Certificate2Collection();
+        trusted.ImportFromPemFile(connection.RootCertificate!);
+        trusted.Should().NotBeEmpty().And.OnlyContain(c => c.Subject.Contains("Amazon RDS", StringComparison.Ordinal));
     }
 
     private static async Task ExecuteAsync(NpgsqlDataSource database, string sql)
