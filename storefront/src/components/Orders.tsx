@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { ApiError } from '@/api/client'
 import { ordersQuery, type Order } from '@/api/orders'
@@ -11,19 +11,35 @@ import { ErrorId } from './ErrorId'
 
 export function Orders() {
   const customer = useCustomer()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [isCancelUnconfirmed, setIsCancelUnconfirmed] = useState(false)
 
   return (
     <section className="mx-auto max-w-5xl p-6">
-      <h1 tabIndex={-1} className="mb-6 text-2xl font-semibold">Your orders</h1>
+      <h1 ref={heading} tabIndex={-1} className="mb-6 text-2xl font-semibold">Your orders</h1>
       {customer.status === 'signedIn' ? (
-        <OrderList customer={customer} />
+        <OrderList
+          customer={customer}
+          onSignedOut={() => {
+            setIsCancelUnconfirmed(true)
+            // The list goes now, and with it the place of somebody who uses the keyboard.
+            heading.current?.focus()
+          }}
+        />
       ) : customer.status === 'signedOut' ? (
-        <p className="text-zinc-600">
-          <button type="button" className="underline hover:text-zinc-900" onClick={customer.signIn}>
-            Sign in
-          </button>{' '}
-          to see your orders.
-        </p>
+        <>
+          {isCancelUnconfirmed && (
+            <p role="alert" className="mb-3 text-red-700">
+              You were signed out before the cancellation was confirmed. Check the order after you sign in.
+            </p>
+          )}
+          <p className="text-zinc-600">
+            <button type="button" className="underline hover:text-zinc-900" onClick={customer.signIn}>
+              Sign in
+            </button>{' '}
+            to see your orders.
+          </p>
+        </>
       ) : (
         <p role="status" className="text-zinc-600">
           {customer.status === 'loading' ? 'Signing in…' : 'You can’t sign in right now. Loading the page again may help.'}
@@ -33,7 +49,13 @@ export function Orders() {
   )
 }
 
-function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
+interface ListProps {
+  customer: SignedInCustomer
+  /** Called when the session ended while the customer was cancelling an order. */
+  onSignedOut: () => void
+}
+
+function OrderList({ customer, onSignedOut }: Readonly<ListProps>) {
   const { data: orders, error } = useQuery(ordersQuery(customer.getToken))
   const isRefused = error instanceof ApiError && error.status === 401
   const { forget } = customer
@@ -61,12 +83,12 @@ function OrderList({ customer }: Readonly<{ customer: SignedInCustomer }>) {
     <>
       {/* Orders that are already there stay when loading them again fails, with what became of a cancellation. */}
       {failure}
-      {orders.length === 0 ? <p className="text-zinc-600">You haven&apos;t ordered anything yet.</p> : <OrderCards orders={orders} customer={customer} />}
+      {orders.length === 0 ? <p className="text-zinc-600">You haven&apos;t ordered anything yet.</p> : <OrderCards orders={orders} customer={customer} onSignedOut={onSignedOut} />}
     </>
   )
 }
 
-function OrderCards({ orders, customer }: Readonly<{ orders: Order[]; customer: SignedInCustomer }>) {
+function OrderCards({ orders, customer, onSignedOut }: Readonly<ListProps & { orders: Order[] }>) {
   return (
     <>
       <p className="mb-3 text-sm text-zinc-600">Newest first</p>
@@ -92,7 +114,7 @@ function OrderCards({ orders, customer }: Readonly<{ orders: Order[]; customer: 
             {order.cancelledAt ? (
               <p className="mt-3 text-sm text-red-700">Cancelled</p>
             ) : (
-              <CancelOrder order={order} customer={customer} describedBy={`order-${order.id}`} />
+              <CancelOrder order={order} customer={customer} describedBy={`order-${order.id}`} onSignedOut={onSignedOut} />
             )}
           </li>
         ))}

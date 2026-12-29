@@ -8,7 +8,15 @@ import type { SignedInCustomer } from '@/customer/customer'
 
 import { ErrorId } from './ErrorId'
 
-export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: Order; customer: SignedInCustomer; describedBy: string }>) {
+interface Props {
+  order: Order
+  customer: SignedInCustomer
+  describedBy: string
+  /** Called when the session ended before the answer. This button is gone then, so somebody else has to say it. */
+  onSignedOut: () => void
+}
+
+export function CancelOrder({ order, customer, describedBy, onSignedOut }: Readonly<Props>) {
   const queryClient = useQueryClient()
   const [isAsking, setIsAsking] = useState(false)
   const cancel = useMutation({
@@ -21,7 +29,10 @@ export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: 
       queryClient.setQueryData(ordersQuery(customer.getToken).queryKey, (list) => list?.map((o) => (o.id === cancelled.id ? cancelled : o)))
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 401) customer.forget()
+      if (error instanceof ApiError && error.status === 401) {
+        onSignedOut()
+        customer.forget()
+      }
     },
     // Without an answer, the new list may show that it worked. So it waits for that before it says it failed.
     onSettled: () => {
@@ -32,14 +43,15 @@ export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: 
 
   return (
     <div className="mt-3 text-sm">
-      {/* One button with two meanings, so a double click asks and takes it back, and never cancels. */}
+      {/* One button with two meanings, so a double click asks and takes it back, and never cancels.
+          Not "disabled" while it waits: that takes the focus away, as in OrderButton. */}
       <button
         type="button"
-        className="underline hover:text-zinc-600 disabled:opacity-50"
+        className="underline hover:text-zinc-600 aria-disabled:opacity-50"
         aria-describedby={describedBy}
-        disabled={cancel.isPending}
+        aria-disabled={cancel.isPending}
         onClick={() => {
-          setIsAsking(!isAsking)
+          if (!cancel.isPending) setIsAsking(!isAsking)
         }}
       >
         {isAsking ? 'Keep the order' : 'Cancel order'}
@@ -47,11 +59,11 @@ export function CancelOrder({ order, customer, describedBy }: Readonly<{ order: 
       {isAsking && (
         <button
           type="button"
-          className="ml-4 text-red-700 underline hover:text-red-900 disabled:opacity-50"
+          className="ml-4 text-red-700 underline hover:text-red-900 aria-disabled:opacity-50"
           aria-describedby={describedBy}
-          disabled={cancel.isPending}
+          aria-disabled={cancel.isPending}
           onClick={() => {
-            cancel.mutate()
+            if (!cancel.isPending) cancel.mutate()
           }}
         >
           {cancel.isPending ? 'Cancelling…' : 'Yes, cancel it'}

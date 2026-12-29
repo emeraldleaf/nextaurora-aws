@@ -14,7 +14,7 @@ The pages customers see, in React and TypeScript. [Run it locally](../README.md#
 
 ## How a click becomes an order
 
-1. `OrderButton` takes an ID for the order from `orderIdFor`, which also keeps it in the tab's storage. A second click within a second of an order that went through is part of a double click, and does nothing.
+1. `OrderButton` takes an ID for the order from `orderIdFor`, which also keeps it in the tab's storage. A second click within a second of an order that went through is part of a double click, and does nothing. So does holding Enter after the first press.
 2. `orderOne` sends it with a fresh token. If no answer comes, TanStack Query sends the same order again, up to two times. Without a network it tries at once too, and then says that it failed. In a tab that nobody is looking at, it waits with trying again until they come back.
 3. The API has one order for each ID, so a repeated one changes nothing.
 4. With an answer, the ID is forgotten, and the products and orders are loaded again, because the stock has changed.

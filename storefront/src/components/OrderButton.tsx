@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { KeyboardEvent } from 'react'
 import { Link } from 'wouter'
 
 import { ApiError } from '@/api/client'
@@ -9,10 +10,15 @@ import { useCustomer } from '@/customer/customer'
 import { ErrorId } from './ErrorId'
 
 const buttonStyle =
-  'rounded-md border border-zinc-900 px-3 py-1.5 text-sm font-medium hover:bg-zinc-900 hover:text-white disabled:opacity-50'
+  'rounded-md border border-zinc-900 px-3 py-1.5 text-sm font-medium hover:bg-zinc-900 hover:text-white aria-disabled:opacity-50'
 
 // The two clicks of a double click are usually less than half a second apart. This leaves room for slower hands.
 const doubleClick = 1_000
+
+/** While Enter is held down, the browser clicks again and again. One press is one order, however long it lasts. */
+function ignoreHeldEnter(event: KeyboardEvent) {
+  if (event.key === 'Enter' && event.repeat) event.preventDefault()
+}
 
 export function OrderButton({ product }: Readonly<{ product: Product }>) {
   const customer = useCustomer()
@@ -35,14 +41,17 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
   if (customer.status !== 'signedIn' && customer.status !== 'signedOut') return null
 
   // An order without an answer may have taken the last one, so asking again must stay possible.
-  const canOrder = product.isAvailable || hasUnansweredOrder(product.id, customer.status === 'signedIn' ? customer.id : undefined)
-  const label = product.isAvailable ? 'Order one' : 'Try order again'
+  const isUnanswered = hasUnansweredOrder(product.id, customer.status === 'signedIn' ? customer.id : undefined)
+  const canOrder = product.isAvailable || isUnanswered
+  const label = isUnanswered && !product.isAvailable ? 'Try order again' : 'Order one'
 
   if (customer.status === 'signedOut') {
+    // A <div> with the button first, as below. So it stays the same button when a click signs the customer out,
+    // and keeps the focus.
     return (
-      <>
+      <div>
         {canOrder && (
-          <button type="button" className={buttonStyle} onClick={customer.signIn}>
+          <button type="button" className={buttonStyle} onKeyDown={ignoreHeldEnter} onClick={customer.signIn}>
             Sign in to order
           </button>
         )}
@@ -52,19 +61,24 @@ export function OrderButton({ product }: Readonly<{ product: Product }>) {
             You were signed out before the order was confirmed. Sign in and try again: you won’t get it twice.
           </p>
         )}
-      </>
+      </div>
     )
   }
 
+  const isBusy = order.isPending || !canOrder
   return (
     <div>
-      {canOrder && (
+      {/* After a click it stays, also when that took the last one: the focus is on it. */}
+      {(canOrder || !order.isIdle) && (
         <button
           type="button"
           className={buttonStyle}
           aria-label={`${label} ${product.name}`}
-          disabled={order.isPending}
+          // Not "disabled": that takes the focus away, and somebody who uses the keyboard is back at the top of the page.
+          aria-disabled={isBusy}
+          onKeyDown={ignoreHeldEnter}
           onClick={() => {
+            if (isBusy) return
             // The answer can come between the two clicks of a double click. The second one is not for a second order.
             if (order.isSuccess && Date.now() - order.submittedAt < doubleClick) return
             order.mutate({ getToken: customer.getToken, id: orderIdFor(product.id, customer.id) })

@@ -383,7 +383,24 @@ it('says that an order was not confirmed when Cognito refuses to renew the token
   await user.click(button)
 
   expect(await screen.findByRole('alert')).toHaveTextContent('signed out before the order was confirmed')
-  expect(screen.getByRole('button', { name: 'Sign in to order' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Sign in to order' })).toHaveFocus()
+})
+
+it('says that a cancellation was not confirmed when Cognito refuses to renew the token for it', async () => {
+  const cognito = await openOrders()
+  const order = { id: 'o1', placedAt: '2026-12-26T12:00:00Z', cancelledAt: null, total: 20, currency: 'USD', lines: [] }
+  server.use(http.get('/api/v1/orders', () => HttpResponse.json([order])))
+  const user = userEvent.setup()
+  await openOrdersAgain()
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+
+  cognito.answer = 'refused'
+  sleep(9 * 60 * minutes)
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('signed out before the cancellation was confirmed')
+  expect(screen.getByText(/to see your orders/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Your orders' })).toHaveFocus()
 })
 
 /** Loads the page again. The browser cannot really leave a test, so this returns where it would have gone. */

@@ -243,6 +243,30 @@
     "show an error in fewer cases"
    ],
    "found_by": "the fix of issue 42 caused issue 85, found by a second review (2026-12-29)"
+  },
+  {
+   "key": "disabled_button_drops_the_focus",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "Disabling or removing the button that was just pressed sends the keyboard focus to the top of the page: use aria-disabled and refuse in the click",
+   "body": "why: a browser takes the focus away from an element that becomes disabled or leaves the page, and does not give it back. Whoever uses the keyboard then starts again at the first link, and a screen reader is no longer next to the answer. It happens when a request takes longer than a moment, when the button goes because the last item is sold, and when a sign-out puts another button in its place. A focus that stays has a price: holding Enter then clicks again and again, so a button that spends money has to ignore repeated keys.",
+   "symptom": "document.activeElement is the body after a click with Enter. A test in jsdom does not show it, because jsdom leaves the focus on a disabled button",
+   "fix": "aria-disabled with a check at the start of onClick, keep the same element in the page, and stop Enter while event.repeat is true (only Enter, or a held Tab gets stuck). Where the element has to go, move the focus to a heading with tabIndex -1 first",
+   "aliases": [
+    "aria-disabled",
+    "focus lost",
+    "activeElement body",
+    "event.repeat",
+    "held Enter key"
+   ],
+   "triggers": [
+    "disable a button while saving",
+    "remove a button after a click",
+    "add a Buy button"
+   ],
+   "found_by": "ten keyboard runs of this store in Chrome 159: the focus was lost in five, and a held Enter key ordered twice (2026-12-29); issue 90"
   }
  ],
  "edges": []

@@ -1,5 +1,5 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { StrictMode } from 'react'
@@ -59,6 +59,12 @@ function gate() {
     open = resolve
   })
   return { opened, open: () => { open() } }
+}
+
+/** Shown as disabled, but without the attribute that makes a browser take the focus away. This DOM does not do that. */
+function expectBusy(button: HTMLElement) {
+  expect(button).toHaveAttribute('aria-disabled', 'true')
+  expect(button).toBeEnabled()
 }
 
 beforeEach(() => {
@@ -246,19 +252,60 @@ it('takes a second click right after an order for a double click, also when the 
 
 it('takes no other click while an order is on its way', async () => {
   const answer = gate()
-  server.use(
-    http.put('/api/v1/orders/:id', async () => {
-      await answer.opened
-      return HttpResponse.json(order)
-    }),
-  )
+  const place = vi.fn(async () => {
+    await answer.opened
+    return HttpResponse.json(order)
+  })
+  server.use(http.put('/api/v1/orders/:id', place))
+  const user = show(signedIn)
+  const button = await screen.findByRole('button', { name: 'Order one Lamp' })
 
-  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await user.click(button)
+  expect(button).toHaveTextContent('Ordering…')
+  expectBusy(button)
+  await user.click(button)
 
-  expect(screen.getByRole('button', { name: 'Order one Lamp' })).toHaveTextContent('Ordering…')
-  expect(screen.getByRole('button', { name: 'Order one Lamp' })).toBeDisabled()
   answer.open()
   expect(await screen.findByText(/Ordered\./)).toBeInTheDocument()
+  expect(place).toHaveBeenCalledOnce()
+  expect(button).toHaveAttribute('aria-disabled', 'false')
+})
+
+it.each([
+  ['the order took the last one', () => HttpResponse.json(order), /Ordered\./],
+  ['somebody else took the last one', () => HttpResponse.json({ detail: 'No longer available.' }, { status: 409 }), /No longer available\./],
+])('keeps the button, and the focus on it, when %s', async (_, answer, text) => {
+  const place = vi.fn(() => {
+    server.use(http.get('/api/v1/products', () => HttpResponse.json([{ ...lamp, stockQuantity: 0, isAvailable: false }])))
+    return answer()
+  })
+  server.use(http.put('/api/v1/orders/:id', place))
+  const user = show(signedIn)
+  const button = await screen.findByRole('button', { name: 'Order one Lamp' })
+
+  await user.click(button)
+  expect(await screen.findByText(text)).toBeInTheDocument()
+  expect(await screen.findByText('Unavailable')).toBeInTheDocument()
+
+  expect(button).toHaveFocus()
+  expect(button).toHaveAccessibleName('Order one Lamp')
+  expectBusy(button)
+  vi.setSystemTime(Date.now() + 1_000)
+  await user.click(button)
+  expect(place).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['Order one Lamp', signedIn],
+  ['Sign in to order', signedOut],
+])('takes a held Enter key on "%s" for one press, and leaves other keys alone', async (name, customer) => {
+  show(customer)
+  const button = await screen.findByRole('button', { name })
+
+  // fireEvent says whether the browser may go on, which for Enter means a click.
+  expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true)
+  expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false)
+  expect(fireEvent.keyDown(button, { key: 'Tab', repeat: true })).toBe(true)
 })
 
 // A timeout can come after the order was saved, so it says as little as no answer at all.
@@ -375,7 +422,7 @@ it('can still ask about an unanswered order that took the last one', async () =>
   await screen.findByText(/Ordered\./)
 
   expect(new Set(ids).size).toBe(1)
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expectBusy(await screen.findByRole('button', { name: 'Order one Lamp' }))
 })
 
 // Only a 409 says why in words for the customer.
@@ -566,7 +613,7 @@ it('repeats a cancellation when the answer gets lost, and says so when none come
 
   expect(await screen.findByRole('alert')).toHaveTextContent('You can safely try again')
   expect(calls).toBe(3)
-  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toHaveAttribute('aria-disabled', 'false')
 })
 
 it('keeps the list, and what became of the cancellation, when the orders cannot be loaded again', async () => {
@@ -582,7 +629,7 @@ it('keeps the list, and what became of the cancellation, when the orders cannot 
 
   expect(await screen.findByText(/This list may be out of date/)).toBeInTheDocument()
   expect(screen.getByText(/You can safely try again/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toHaveAttribute('aria-disabled', 'false')
 })
 
 it('says at once that a cancellation without a network failed, and does not send it later', async () => {
@@ -597,7 +644,7 @@ it('says at once that a cancellation without a network failed, and does not send
   onlineManager.setOnline(false)
   await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
   expect(await screen.findByText(/You can safely try again/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Yes, cancel it' })).toHaveAttribute('aria-disabled', 'false')
   expect(cancel).toHaveBeenCalledTimes(3)
 
   onlineManager.setOnline(true)
@@ -607,23 +654,27 @@ it('says at once that a cancellation without a network failed, and does not send
 
 it('takes no other click while a cancellation is on its way', async () => {
   const answer = gate()
+  const cancel = vi.fn(async () => {
+    await answer.opened
+    server.use(http.get('/api/v1/orders', () => HttpResponse.json([cancelled])))
+    return HttpResponse.json(cancelled)
+  })
   server.use(
     http.get('/api/v1/orders', () => HttpResponse.json([order])),
-    http.post('/api/v1/orders/o1/cancel', async () => {
-      await answer.opened
-      server.use(http.get('/api/v1/orders', () => HttpResponse.json([cancelled])))
-      return HttpResponse.json(cancelled)
-    }),
+    http.post('/api/v1/orders/o1/cancel', cancel),
   )
   const user = show(signedIn, <Orders />)
   await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
 
   await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+  await user.click(screen.getByRole('button', { name: 'Keep the order' }))
+  await user.click(screen.getByRole('button', { name: 'Cancelling…' }))
 
-  expect(screen.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Keep the order' })).toBeDisabled()
+  expectBusy(screen.getByRole('button', { name: 'Cancelling…' }))
+  expectBusy(screen.getByRole('button', { name: 'Keep the order' }))
   answer.open()
   expect(await screen.findByText('Cancelled')).toBeInTheDocument()
+  expect(cancel).toHaveBeenCalledOnce()
 })
 
 it('tries again when the orders cannot be loaded once', async () => {
