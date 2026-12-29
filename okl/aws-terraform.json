@@ -1224,9 +1224,9 @@
    "repo": "nextaurora-aws",
    "tags": "react,frontend",
    "title": "Keep the ID of an unanswered request outside the component, until there is an answer",
-   "body": "An ID made by the browser makes a request safe to repeat only while the browser remembers it. Component state is gone after a reload, a visit to another page, or a list that is drawn again, and that is what people do when an answer does not come. The next click then makes a new ID and a second order. Choose the ID once per click and hand it to the request, because a retry that looks it up again may find it gone: another attempt was answered first. Forget it only on success or a clear refusal, and only if it is still the same ID. Keep the button while an order is unanswered, even when that order took the last item. Store the ID under the customer's own ID: under the product alone, the next customer in the tab is refused with it, and forgetting it at sign-out lets the same customer order twice.",
+   "body": "An ID made by the browser makes a request safe to repeat only while the browser remembers it. Component state is gone after a reload, a visit to another page, or a list that is drawn again, and that is what people do when an answer does not come. The next click then makes a new ID and a second order. Choose the ID once per click and hand it to the request, because a retry that looks it up again may find it gone: another attempt was answered first. Forget it on success, on a clear refusal, or when the order shows up in the customer's own list, and only if it is still the same ID. Without the list, a customer who saw the order there and wants another is told \"Ordered.\" about the first one. Keep the button while an order is unanswered, even when that order took the last item. Store the ID under the customer's own ID: under the product alone, the next customer in the tab is refused with it, and forgetting it at sign-out lets the same customer order twice.",
    "symptom": "useState(() => crypto.randomUUID()) or useRef for an idempotency key, or a mutationFn that reads or makes the key itself",
-   "fix": "store the ID in sessionStorage before sending, pass it to the mutation as a variable so that retries reuse it, and remove it on success or on a 400 or 409 only if it is still the same ID",
+   "fix": "store the ID in sessionStorage before sending, pass it to the mutation as a variable so that retries reuse it, and remove it on success, on a 400 or 409, or when the list of orders contains it, only if it is still the same ID",
    "aliases": [
     "idempotency key in the browser",
     "ordered twice after a timeout"
@@ -1236,7 +1236,7 @@
     "send an idempotency key from React",
     "retry a failed checkout"
    ],
-   "found_by": "okl review of the orders change, then CodeRabbit on pull request 16, then an okl review that found the second order after signing out and in (2026-12-28); storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26)"
+   "found_by": "okl review of the orders change, then CodeRabbit on pull request 16, then an okl review that found the second order after signing out and in (2026-12-28); storefront/src/api/orders.ts and Ordering.test.tsx (2026-12-26); a second review found the list (issue 84, 2026-12-29)"
   },
   {
    "key": "deploy_the_column_before_the_code",
@@ -1487,9 +1487,9 @@
    "repo": "nextaurora-aws",
    "tags": "aws,security,frontend",
    "title": "Cognito's /logout ends the session cookie and revokes no tokens: call /oauth2/revoke first",
-   "body": "why: after /logout a copied refresh token still gives new access tokens until it runs out. POST {login domain}/oauth2/revoke with token and client_id revokes one refresh token and the access tokens that came from it. A browser app without a client secret may call it: it answers cross-origin requests, and says 200 for an unknown token too. It does not revoke the customer's other refresh tokens, so every tab that keeps its own token has to revoke its own. An API Gateway JWT authorizer does not ask Cognito, so an access token that is already out works until it runs out.",
+   "body": "why: after /logout a copied refresh token still gives new access tokens until it runs out. POST {login domain}/oauth2/revoke with token and client_id revokes one refresh token and the access tokens that came from it. A browser app without a client secret may call it: it answers cross-origin requests, and says 200 for an unknown token too. It does not revoke the customer's other refresh tokens, so every tab that keeps its own token has to revoke its own. An API Gateway JWT authorizer does not ask Cognito, so an access token that is already out works until it runs out. Going to /logout does not end the page either: the browser can keep it and show it again for the Back button.",
    "symptom": "sign out sends the browser to /logout and nothing else, or a document says that signing out ends all access",
-   "fix": "revoke the refresh token with keepalive: true and then go to /logout; tell the other tabs with a BroadcastChannel; keep access tokens short",
+   "fix": "revoke the refresh token with keepalive: true, remove the user from the page's memory, and then go to /logout; tell the other tabs with a BroadcastChannel; keep access tokens short",
    "aliases": [
     "oauth2/revoke",
     "sign out does not revoke",
@@ -1757,6 +1757,27 @@
     "personal data in traces"
    ],
    "found_by": "Decoding the spans of a failing request sent through the Lambda entry point, 2026-12-28 UTC"
+  },
+  {
+   "key": "cognito_reload_starts_the_refresh_token_again",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "aws,security",
+   "title": "Signing in again with Cognito's session cookie gives fresh tokens: a refresh token of 8 hours means up to 9 after the sign-in",
+   "body": "why: Cognito's sign-in pages remember a customer for one hour, and every sign-in with that cookie, also a silent one with prompt=none after a reload, gives tokens that last the full time from then. Using the cookie does not make the cookie last longer. So the longest time without a password is the cookie's time plus the refresh token's time, plus the life of the last access token.",
+   "symptom": "a document says that customers stay signed in for as long as refresh_token_validity",
+   "fix": "write down both times together, and shorten the refresh token when the total is what matters",
+   "aliases": [
+    "refresh_token_validity",
+    "session cookie",
+    "how long does a customer stay signed in"
+   ],
+   "triggers": [
+    "write down how long a customer stays signed in",
+    "choose the validity of a refresh token"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-set-up-sign-in-surface.html, Managed login and hosted UI session cookie (read 2026-12-29); issue 88"
   }
  ],
  "edges": []

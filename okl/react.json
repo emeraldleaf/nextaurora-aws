@@ -175,6 +175,74 @@
     "handle the end of a session"
    ],
    "found_by": "react-oidc-context 3.3.1, src/AuthProvider.tsx; CognitoCustomer.test.tsx failed on the old code for both (2026-12-28)"
+  },
+  {
+   "key": "signed_out_page_comes_back_with_back",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend,security",
+   "title": "Leaving the page at sign-out does not end it: the Back button can bring it back as it was, with the token in memory",
+   "body": "why: browsers keep a page they leave in the back/forward cache, with its memory, and show it again for Back. A store that only sends the browser to the sign-out page comes back signed in, and requests from it work until the token runs out. Whether Chrome keeps the page depends on where the sign-out ends: it did not when that was the address it started from (BrowsingInstanceNotSwapped), and it did from every other page. One try from the front page looked safe. Automated browsers can hide it as well: Playwright starts Chrome with this cache off.",
+   "symptom": "signed in again after Sign out and Back, or a test of the Back button that passes from one page only",
+   "fix": "remove the user from memory in the click on Sign out, before leaving, and ignore a token that arrives later. Test Back from every page in a browser with the cache on, and read persisted in the pageshow event to know that it was used",
+   "aliases": [
+    "bfcache",
+    "back/forward cache",
+    "pageshow",
+    "persisted",
+    "BrowsingInstanceNotSwapped"
+   ],
+   "triggers": [
+    "add sign-out to a single-page app",
+    "keep tokens in memory",
+    "test the Back button"
+   ],
+   "found_by": "issue 68 said that Chrome was safe after one try from the front page; a second review reproduced it from the other pages in Chrome 159 (2026-12-29)"
+  },
+  {
+   "key": "double_click_outlives_pending",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend",
+   "title": "A button that is disabled while a request runs still takes a double click when the answer is fast",
+   "body": "why: disabled={isPending} covers the time until the answer. A warm API answers in less time than there is between the two clicks of a double click, so the button is active again and the second click is a new request, with a new ID. The faster the API, the more often it happens: with an answer after 14 or 60 ms, every double click from 80 to 480 ms apart made two orders. A test with a slow made-up answer passes.",
+   "symptom": "two orders a few hundred milliseconds apart, or a double-click test whose answer waits for a gate",
+   "fix": "after a success, ignore a click that comes within a second of the last request (TanStack Query has it as submittedAt), and test with an answer that comes at once",
+   "aliases": [
+    "double click",
+    "submittedAt",
+    "isPending",
+    "ordered twice"
+   ],
+   "triggers": [
+    "add a Buy button",
+    "disable a button while saving",
+    "test a double click"
+   ],
+   "found_by": "a second review of the store, 7 answer times by 7 gaps in Chrome (2026-12-29); issue 83"
+  },
+  {
+   "key": "silenced_error_needs_its_own_words",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "react,frontend,method",
+   "title": "Before you take away a wrong message, find every case that showed it: one of them may have had no other",
+   "body": "why: \"Couldn't sign you in\" was wrong for a session that ended by itself, so it was hidden for every failed renewal. A customer who was ordering at that moment had seen only that message. After the fix the button changed to Sign in and nothing said that the order was not confirmed.",
+   "symptom": "an action ends without a word after an error message was limited to fewer cases",
+   "fix": "list who sees the message today, and for each of them write a test of what they see afterwards",
+   "aliases": [
+    "silent failure",
+    "hide an error",
+    "error message removed"
+   ],
+   "triggers": [
+    "hide an error message",
+    "show an error in fewer cases"
+   ],
+   "found_by": "the fix of issue 42 caused issue 85, found by a second review (2026-12-29)"
   }
  ],
  "edges": []

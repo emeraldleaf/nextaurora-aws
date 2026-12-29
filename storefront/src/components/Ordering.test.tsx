@@ -5,7 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { cancelOrder, orderIdFor, orderOne } from '@/api/orders'
+import { orderIdFor, orderOne } from '@/api/orders'
 import { CustomerContext, type Customer } from '@/customer/customer'
 import { recordSessionEvents } from '@/test/sessionEvents'
 import { server } from '@/test/setup'
@@ -68,6 +68,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   onlineManager.setOnline(true)
 })
 
@@ -212,6 +213,7 @@ it('repeats an order with the same ID when the answer gets lost, and uses a new 
 
   await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
   await screen.findByText(/Ordered\./)
+  vi.setSystemTime(Date.now() + 1_000)
   await user.click(screen.getByRole('button', { name: 'Order one Lamp' }))
   await waitFor(() => {
     expect(ids).toHaveLength(3)
@@ -221,12 +223,54 @@ it('repeats an order with the same ID when the answer gets lost, and uses a new 
   expect(ids[2]).not.toBe(ids[0])
 })
 
-it('still knows an unanswered order after the page was left', async () => {
+it('takes a second click right after an order for a double click, also when the answer was faster', async () => {
+  // The clock stands still, or a slow computer would make two clicks of it.
+  vi.setSystemTime(Date.now())
   const ids: unknown[] = []
   server.use(
     http.put('/api/v1/orders/:id', ({ params }) => {
       ids.push(params.id)
-      return ids.length <= 3 ? HttpResponse.error() : HttpResponse.json(order)
+      return HttpResponse.json(order)
+    }),
+  )
+  const user = show(signedIn)
+
+  await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+  await screen.findByText(/Ordered\./)
+  await user.click(screen.getByRole('button', { name: 'Order one Lamp' }))
+
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  expect(ids).toHaveLength(1)
+  expect(screen.getByText(/Ordered\./)).toBeInTheDocument()
+})
+
+it('takes no other click while an order is on its way', async () => {
+  const answer = gate()
+  server.use(
+    http.put('/api/v1/orders/:id', async () => {
+      await answer.opened
+      return HttpResponse.json(order)
+    }),
+  )
+
+  await show(signedIn).click(await screen.findByRole('button', { name: 'Order one Lamp' }))
+
+  expect(screen.getByRole('button', { name: 'Order one Lamp' })).toHaveTextContent('Ordering…')
+  expect(screen.getByRole('button', { name: 'Order one Lamp' })).toBeDisabled()
+  answer.open()
+  expect(await screen.findByText(/Ordered\./)).toBeInTheDocument()
+})
+
+// A timeout can come after the order was saved, so it says as little as no answer at all.
+it.each([
+  ['no answer', () => HttpResponse.error()],
+  ['a timeout', () => new HttpResponse(null, { status: 504 })],
+])('still knows an order that got %s after the page was left', async (_, fail) => {
+  const ids: unknown[] = []
+  server.use(
+    http.put('/api/v1/orders/:id', ({ params }) => {
+      ids.push(params.id)
+      return ids.length <= 3 ? fail() : HttpResponse.json(order)
     }),
   )
   const user = show(signedIn)
@@ -334,17 +378,21 @@ it('can still ask about an unanswered order that took the last one', async () =>
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
-it('starts over with a new ID after the store said no', async () => {
+// Only a 409 says why in words for the customer.
+it.each([
+  [409, 'No longer available.'],
+  [400, 'Couldn’t confirm the order.'],
+])('starts over with a new ID after the store said no with a %i', async (status, text) => {
   const ids: unknown[] = []
   server.use(
     http.put('/api/v1/orders/:id', ({ params }) => {
       ids.push(params.id)
-      return HttpResponse.json({ detail: 'No longer available.' }, { status: 409 })
+      return HttpResponse.json({ detail: 'No longer available.' }, { status })
     }),
   )
   const user = show(signedIn)
   await user.click(await screen.findByRole('button', { name: 'Order one Lamp' }))
-  await screen.findByRole('alert')
+  expect(await screen.findByRole('alert')).toHaveTextContent(text)
   await user.click(screen.getByRole('button', { name: 'Order one Lamp' }))
   await waitFor(() => {
     expect(ids).toHaveLength(2)
@@ -557,6 +605,35 @@ it('says at once that a cancellation without a network failed, and does not send
   expect(cancel).toHaveBeenCalledTimes(3)
 })
 
+it('takes no other click while a cancellation is on its way', async () => {
+  const answer = gate()
+  server.use(
+    http.get('/api/v1/orders', () => HttpResponse.json([order])),
+    http.post('/api/v1/orders/o1/cancel', async () => {
+      await answer.opened
+      server.use(http.get('/api/v1/orders', () => HttpResponse.json([cancelled])))
+      return HttpResponse.json(cancelled)
+    }),
+  )
+  const user = show(signedIn, <Orders />)
+  await user.click(await screen.findByRole('button', { name: 'Cancel order' }))
+
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(screen.getByRole('button', { name: 'Cancelling…' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Keep the order' })).toBeDisabled()
+  answer.open()
+  expect(await screen.findByText('Cancelled')).toBeInTheDocument()
+})
+
+it('tries again when the orders cannot be loaded once', async () => {
+  let lists = 0
+  server.use(http.get('/api/v1/orders', () => (++lists === 1 ? new HttpResponse(null, { status: 503 }) : HttpResponse.json([order]))))
+  show(signedIn, <Orders />)
+
+  expect(await screen.findByText('1 × Lamp')).toBeInTheDocument()
+})
+
 it('says so when the orders cannot be loaded at all', async () => {
   server.use(http.get('/api/v1/orders', () => new HttpResponse(null, { status: 503 })))
   show(signedIn, <Orders />)
@@ -597,11 +674,15 @@ it('forgets a customer whose token is refused when they cancel', async () => {
   })
 })
 
-it('uses a new ID after an unanswered order was cancelled from the list', async () => {
-  const id = orderIdFor('lamp', 'ada')
-  server.use(http.post('/api/v1/orders/:id/cancel', () => HttpResponse.json({ ...cancelled, id })))
+it('counts an unanswered order as answered when the customer sees it in the list', async () => {
+  const seen = orderIdFor('lamp', 'ada')
+  const unseen = orderIdFor('hub', 'ada')
+  server.use(http.get('/api/v1/orders', () => HttpResponse.json([{ ...order, id: seen }])))
 
-  await cancelOrder(getToken, { ...order, id })
+  show(signedIn, <Orders />)
+  await screen.findByText('1 × Lamp')
 
-  expect(orderIdFor('lamp', 'ada')).not.toBe(id)
+  // Otherwise the next click would say "Ordered." about an order that the customer already knows.
+  expect(orderIdFor('lamp', 'ada')).not.toBe(seen)
+  expect(orderIdFor('hub', 'ada')).toBe(unseen)
 })

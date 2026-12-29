@@ -330,6 +330,27 @@
     "update TypeScript"
    ],
    "found_by": "Pull requests 70, 71, 77 and 78 of nextaurora-aws, and the logs of Dependabot's runs (2026-12-28)"
+  },
+  {
+   "key": "oidc_library_for_sign_in",
+   "type": "Decision",
+   "scope": "repo:nextaurora-aws",
+   "repo": "nextaurora-aws",
+   "tags": "aws,react,security",
+   "title": "The store signs in with react-oidc-context and oidc-client-ts, not with AWS Amplify",
+   "body": "why: sign-up, password and MFA are on Cognito's own pages, and for those AWS asks for an OpenID Connect library. These two follow the standard, so they would also work with another provider, such as Microsoft Entra ID. AWS's own library, Amplify Auth, is the closest thing to MSAL. It is the better choice when the app draws its own sign-in form, needs AWS credentials in the browser, or uses other parts of Amplify. Trade-off accepted: Cognito's own sign-out address and revoking the refresh token are our code, which Amplify brings along. Amplify keeps tokens in localStorage unless told otherwise.",
+   "aliases": [
+    "MSAL",
+    "aws-amplify",
+    "Amplify Auth",
+    "amazon-cognito-identity-js"
+   ],
+   "triggers": [
+    "which library should sign customers in",
+    "is there an MSAL for Cognito",
+    "replace react-oidc-context"
+   ],
+   "found_by": "https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-integrate-apps.html, https://docs.amplify.aws/react/build-a-backend/auth/concepts/tokens-and-credentials/ and signOut in @aws-amplify/auth 6.22.0 (read 2026-12-29)"
   }
  ],
  "edges": []

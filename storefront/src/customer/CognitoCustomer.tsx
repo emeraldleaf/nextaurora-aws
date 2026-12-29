@@ -82,15 +82,21 @@ async function validToken(user: User, manager: UserManager) {
 let channel: BroadcastChannel | undefined
 const signOuts = () => (channel ??= new BroadcastChannel('signed-out'))
 
+// Who has been signed out. The click on "Sign out" and the Effect in useSignedOut can both come with the same one.
+const ended = new WeakSet<User>()
+
 /** Leaves no way back in for the next person at this computer. */
 function endSession(user: User | null | undefined, manager: UserManager) {
-  if (user) {
+  if (user && !ended.has(user)) {
+    ended.add(user)
     // Once for each session. A token that arrives after its end has to go too, but is no second sign-out.
     if (sessionStart.read() !== null) {
       // With the token as it is. Renewing it here could finish after the customer is gone, and bring them back.
       void reportEvent(() => Promise.resolve(user.access_token), { kind: 'signedOut' })
     }
     void revokeRefreshToken(user, manager)
+    // Also when the page is on its way out: the browser may keep it, and show it again for the Back button.
+    void manager.removeUser()
   }
   // Also in a tab whose token was refused before. It would still sign in whoever is next.
   sessionStart.forget()
@@ -111,8 +117,8 @@ async function revokeRefreshToken({ refresh_token: token }: User, { settings }: 
   }
 }
 
-/** Whether the customer signed out in another tab since this page was loaded. */
-function useSignOutElsewhere(manager: UserManager) {
+/** Whether the customer signed out since this page was loaded, here or in another tab. */
+function useSignedOut(manager: UserManager) {
   const { user } = useAuth()
   const [isOver, setIsOver] = useState(false)
 
@@ -129,18 +135,16 @@ function useSignOutElsewhere(manager: UserManager) {
   // Runs again for a customer who arrives later: Cognito's answer to a sign-in or a renewal may still have been
   // on its way. Whoever signs in after this does it on a new page, because Cognito's page comes in between.
   useEffect(() => {
-    if (!isOver) return
-    endSession(user, manager)
-    if (user) void manager.removeUser()
+    if (isOver) endSession(user, manager)
   }, [isOver, user, manager])
 
-  return isOver
+  return [isOver, setIsOver] as const
 }
 
 function Provider({ config, manager, children }: Readonly<{ config: SignInConfig; manager: UserManager; children: ReactNode }>) {
   const auth = useAuth()
   const isAsking = useSignInAfterReload(manager)
-  const isOver = useSignOutElsewhere(manager)
+  const [isOver, setIsOver] = useSignedOut(manager)
   const { error } = auth
   const answer = error?.innerError instanceof ErrorResponse ? error.innerError : undefined
   const isBackWithError = error?.source === 'signinCallback'
@@ -157,7 +161,7 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
       void auth.removeUser()
     }
     const { user } = auth
-    // Nothing of a customer who signed out elsewhere, not even until this tab has let go of them.
+    // Nothing of a customer who signed out, not even until this tab has let go of them.
     if (user && !isOver) {
       return {
         status: 'signedIn',
@@ -167,6 +171,7 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
         forget,
         signOut: () => {
           endSession(user, manager)
+          setIsOver(true)
           signOuts().postMessage('')
           // Cognito's own address for this. It has to forget the customer too, or "Sign in" would let
           // the next person at this computer straight back in.
@@ -186,7 +191,7 @@ function Provider({ config, manager, children }: Readonly<{ config: SignInConfig
         void auth.signinRedirect({ state: trip })
       },
     }
-  }, [auth, config, manager, isAsking, isOver, error, answer])
+  }, [auth, config, manager, isAsking, isOver, setIsOver, error, answer])
 
   return <CustomerContext value={customer}>{children}</CustomerContext>
 }

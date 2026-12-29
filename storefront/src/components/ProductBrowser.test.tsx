@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { beforeEach, expect, it } from 'vitest'
@@ -89,6 +89,18 @@ it('names the search that found nothing, special characters included', async () 
 
   expect(await screen.findByText('No products match “50% & more”.')).toBeInTheDocument()
   expect(searches).toEqual(['50% & more'])
+})
+
+// The API refuses a longer one, and the customer could not see why.
+it('sends no more of a long search than the API takes', async () => {
+  renderBrowser()
+  const user = userEvent.setup()
+  await user.click(searchBox())
+  await user.paste('a'.repeat(201))
+
+  await waitFor(() => {
+    expect(searches).toEqual(['a'.repeat(200)])
+  })
 })
 
 it('does not say that nothing matches before the answer is there', async () => {

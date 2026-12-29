@@ -26,7 +26,7 @@ export function Orders() {
         </p>
       ) : (
         <p role="status" className="text-zinc-600">
-          {customer.status === 'loading' ? 'Signing in…' : 'You can’t sign in right now. Please try again in a minute.'}
+          {customer.status === 'loading' ? 'Signing in…' : 'You can’t sign in right now. Loading the page again may help.'}
         </p>
       )}
     </section>

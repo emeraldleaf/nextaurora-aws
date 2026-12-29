@@ -42,6 +42,16 @@ it('offers to sign in on AWS, and leaves the made-up customer out', async () => 
   expect(screen.queryByText('Local customer')).not.toBeInTheDocument()
 })
 
+it('asks for the products again when they cannot be loaded once', async () => {
+  let lists = 0
+  server.use(http.get('/api/v1/products', () => (++lists === 1 ? new HttpResponse(null, { status: 503 }) : HttpResponse.json([]))))
+
+  await start({ onAws: false })
+
+  // The store waits a second before it tries again.
+  expect(await screen.findByText('No products yet.', undefined, { timeout: 3_000 })).toBeInTheDocument()
+})
+
 it('still shows the products on AWS when the settings for signing in are missing', async () => {
   server.use(http.get('/config.json', () => HttpResponse.json({ message: 'Not found' }, { status: 404 })))
 
@@ -49,6 +59,7 @@ it('still shows the products on AWS when the settings for signing in are missing
 
   expect(await screen.findByText('No products yet.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
+  expect(screen.getByText(/You can’t sign in right now/)).toBeInTheDocument()
   expect(screen.queryByText('Local customer')).not.toBeInTheDocument()
 })
 
@@ -64,4 +75,5 @@ it('still shows the products on AWS in a browser that blocks storage', async () 
 
   expect(await screen.findByText('No products yet.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument()
+  expect(screen.getByText(/You can’t sign in right now/)).toBeInTheDocument()
 })

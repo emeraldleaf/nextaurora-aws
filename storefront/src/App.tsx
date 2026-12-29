@@ -43,6 +43,9 @@ function Account() {
       </>
     )
   }
+  if (customer.status === 'unavailable') {
+    return <span className="text-zinc-600">You can’t sign in right now. Loading the page again may help.</span>
+  }
   if (customer.status !== 'signedIn') return null
 
   return (

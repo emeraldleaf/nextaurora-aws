@@ -9,16 +9,16 @@ The pages customers see, in React and TypeScript. [Run it locally](../README.md#
 | `src/main.tsx` | The start: who the customer is on this machine or on AWS, and then the page |
 | `src/App.tsx` | The frame around every page, and which address shows which page |
 | `src/api` | Everything that talks to the API. `client.ts` sends a request, and `products.ts` and `orders.ts` say what can be asked |
-| `src/customer` | Who is signed in. Only `CognitoCustomer.tsx` knows that this is Cognito |
+| `src/customer` | Who is signed in. Only `CognitoCustomer.tsx` and its `settings.ts` know that this is Cognito |
 | `src/components` | What is on the screen. Each test file is next to what it tests |
 
 ## How a click becomes an order
 
-1. `OrderButton` takes an ID for the order from `orderIdFor`, which also keeps it in the tab's storage.
+1. `OrderButton` takes an ID for the order from `orderIdFor`, which also keeps it in the tab's storage. A second click within a second of an order that went through is part of a double click, and does nothing.
 2. `orderOne` sends it with a fresh token. If no answer comes, TanStack Query sends the same order again, up to two times. Without a network it tries at once too, and then says that it failed. In a tab that nobody is looking at, it waits with trying again until they come back.
 3. The API has one order for each ID, so a repeated one changes nothing.
 4. With an answer, the ID is forgotten, and the products and orders are loaded again, because the stock has changed.
-5. Without one, the ID stays, even after a reload or signing out. The next click asks about the same order. It is kept under the customer's own ID, because the next one in this tab must not use it.
+5. Without one, the ID stays, even after a reload or signing out. The next click asks about the same order. Seeing the order under "Your orders" counts as an answer too. The ID is kept under the customer's own ID, because the next one in this tab must not use it.
 
 ## Decisions
 

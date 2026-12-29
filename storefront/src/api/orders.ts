@@ -20,8 +20,12 @@ export const ordersKey = ['orders']
 export function ordersQuery(getToken: GetToken) {
   return queryOptions({
     queryKey: ordersKey,
-    queryFn: async ({ signal }) =>
-      request<Order[]>('/api/v1/orders', { signal, headers: await signedInHeaders(getToken) }),
+    queryFn: async ({ signal }) => {
+      const orders = await request<Order[]>('/api/v1/orders', { signal, headers: await signedInHeaders(getToken) })
+      // The customer sees these now, so none of them is unanswered. The next click on "Order one" is for a new order.
+      for (const { id } of orders) forgetOrder(id)
+      return orders
+    },
     retry: isWorthRepeating,
   })
 }
@@ -60,13 +64,10 @@ function forgetOrder(id: string) {
 
 /** Cancelling the same order again gives the same answer, so this is safe to repeat. */
 export async function cancelOrder(getToken: GetToken, { id }: Order) {
-  const order = await request<Order>(`/api/v1/orders/${id}/cancel`, {
+  return request<Order>(`/api/v1/orders/${id}/cancel`, {
     method: 'POST',
     headers: await signedInHeaders(getToken),
   })
-  // Its answer may never have come. The next click on "Order one" is for a new order.
-  forgetOrder(id)
-  return order
 }
 
 /** Places an order for one. Every repeat must pass the same ID, so choose it once per click. */

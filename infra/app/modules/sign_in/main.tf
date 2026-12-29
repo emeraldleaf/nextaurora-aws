@@ -97,7 +97,7 @@ resource "aws_cognito_user_pool_client" "store" {
   enable_token_revocation       = true
 
   # API Gateway cannot take a token back, so a stolen one works until it runs out. The store quietly
-  # asks for a new one every 15 minutes, for up to 8 hours.
+  # asks for a new one every 14 minutes, for up to 8 hours.
   access_token_validity  = 15
   id_token_validity      = 15
   refresh_token_validity = 8

@@ -72,6 +72,8 @@ export function Privacy() {
       <p className="mt-2">
         Amazon&apos;s sign-in pages set the cookies they need to sign you in. The store remembers when you signed in, to keep
         you signed in and your session together, and which order of yours is still waiting for an answer. It forgets the first when you sign out, and both when you close the tab.
+        On the way to the sign-in pages and back, it also keeps a few random values that work once, and the page you were on.
+        If you stop halfway, they stay until you close the tab.
       </p>
 
       <h2 className="mt-8 text-lg font-semibold">See, correct or delete it</h2>

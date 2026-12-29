@@ -370,6 +370,22 @@ it('asks the customer to sign in again when Cognito refuses to renew', async () 
   expect(screen.queryByText('ada@example.com')).not.toBeInTheDocument()
 })
 
+it('says that an order was not confirmed when Cognito refuses to renew the token for it', async () => {
+  const cognito = await openOrders()
+  const lamp = { id: 'lamp', name: 'Lamp', description: '', price: 20, currency: 'USD', category: 'Home', sellerId: 's', stockQuantity: 3, isAvailable: true }
+  server.use(http.get('/api/v1/products', () => HttpResponse.json([lamp])))
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('link', { name: 'NextAurora' }))
+  const button = await screen.findByRole('button', { name: 'Order one Lamp' })
+
+  cognito.answer = 'refused'
+  sleep(9 * 60 * minutes)
+  await user.click(button)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('signed out before the order was confirmed')
+  expect(screen.getByRole('button', { name: 'Sign in to order' })).toBeInTheDocument()
+})
+
 /** Loads the page again. The browser cannot really leave a test, so this returns where it would have gone. */
 function reload() {
   cleanup()
@@ -442,7 +458,7 @@ it('asks Cognito for nobody when nobody was signed in, or they signed out', asyn
 })
 
 it('signs out at Cognito too, and leaves nothing for the next person at this computer', async () => {
-  await openOrders()
+  const cognito = await openOrders()
   const leave = watchLeaving()
   const send = vi.spyOn(window, 'fetch')
 
@@ -457,6 +473,13 @@ it('signs out at Cognito too, and leaves nothing for the next person at this com
   })
   // Without this, the browser drops the request when it leaves the page.
   expect(send).toHaveBeenCalledWith('https://login.example.com/oauth2/revoke', expect.objectContaining({ keepalive: true }))
+  expect(send).toHaveBeenCalledWith('/api/v1/session-events', expect.objectContaining({ body: '{"kind":"signedOut"}', keepalive: true }))
+  // The browser may keep this page, and show it again for the Back button.
+  expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
+  expect(screen.queryByText('ada@example.com')).not.toBeInTheDocument()
+  // Nor does it renew a token for somebody who is gone.
+  await wait(15 * minutes)
+  expect(cognito.renewals).toBe(0)
 })
 
 it('forgets that somebody was signed in, also in a tab that lost its customer before', async () => {
@@ -478,7 +501,7 @@ it('forgets that somebody was signed in, also in a tab that lost its customer be
   otherTab.close()
 })
 
-it('stays signed out when a new token arrives after signing out in another tab', async () => {
+it.each(['here', 'in another tab'])('stays signed out when a new token arrives after signing out %s', async (where) => {
   await openOrders()
   const renewal = vi.fn()
   let answer = () => {}
@@ -495,7 +518,12 @@ it('stays signed out when a new token arrives after signing out in another tab',
   await wait(14.5 * minutes)
   expect(renewal).toHaveBeenCalledOnce()
   const otherTab = new BroadcastChannel('signed-out')
-  otherTab.postMessage('')
+  if (where === 'here') {
+    watchLeaving()
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Sign out' }))
+  } else {
+    otherTab.postMessage('')
+  }
   expect(await screen.findByText(/to see your orders/)).toBeInTheDocument()
 
   const arrived = new Promise((resolve) => {
