@@ -35,12 +35,35 @@ It found 28 problems, [#37 to #64](https://github.com/emeraldleaf/nextaurora-aws
 | Five ways to break the store passed all of its tests, and two ways to break the API | Each of them now makes a test fail. So do all 34 mistakes that were tried in the store | [#53](https://github.com/emeraldleaf/nextaurora-aws/issues/53), [#54](https://github.com/emeraldleaf/nextaurora-aws/issues/54) |
 | The numbers for customers racing for the last items came from a run by hand, which nobody could repeat | The same run is a test: 32 orders sent at once to two copies of the app, for the last 12 items | [#57](https://github.com/emeraldleaf/nextaurora-aws/issues/57) |
 
-| Tests | Before the review | After it |
-| --- | --- | --- |
-| .NET | 93 | 118 |
-| Store | 61 | 82 |
+## Found in a second review
 
-[Every change since the review](https://github.com/emeraldleaf/nextaurora-aws/compare/e538243...main) shows the code itself.
+On December 29, the store was reviewed once more, in the same old version, to see how much the first review had missed. It found most of the store's problems again, and these:
+
+| Before | After | Issue |
+| --- | --- | --- |
+| After signing out, the Back button could show the page still signed in, and an order from it went through | The tab lets go of the customer before it leaves | [#68](https://github.com/emeraldleaf/nextaurora-aws/issues/68) |
+| A double click placed two orders when the first answer came between the clicks. The README said that it could not | One order, with answers after 14 to 500 milliseconds | [#83](https://github.com/emeraldleaf/nextaurora-aws/issues/83) |
+| "Ordered." could be about an earlier order that the customer had already seen | The next click orders another one | [#84](https://github.com/emeraldleaf/nextaurora-aws/issues/84) |
+| A session that ended while ordering signed the customer out without a word | It says that the order was not confirmed | [#85](https://github.com/emeraldleaf/nextaurora-aws/issues/85) |
+| "Sign in" was missing without an explanation when its settings could not be loaded | The header says so | [#86](https://github.com/emeraldleaf/nextaurora-aws/issues/86) |
+| Ten more ways to break the store passed all of its tests | Each makes a test fail | [#87](https://github.com/emeraldleaf/nextaurora-aws/issues/87) |
+
+Using the fixed store with only the keyboard then showed three more, all fixed in [#91](https://github.com/emeraldleaf/nextaurora-aws/pull/91):
+
+| Before | After |
+| --- | --- |
+| After an order whose answer took a tenth of a second or more, and after a cancellation that failed, the keyboard started again at the top of the page | The focus stays where it was, or goes to the heading when the button is gone |
+| Holding Enter on "Order one" placed a second order | One press is one order |
+| A session that ended while cancelling signed the customer out without a word about the order | It says that the cancellation was not confirmed |
+
+[How the problems were found, and what that says](how-problems-were-found.md) looks at all of them together.
+
+| Tests | Before the reviews | After the first | After the second | After #91 |
+| --- | --- | --- | --- | --- |
+| .NET | 93 | 118 | 118 | 118 |
+| Store | 61 | 82 | 92 | 97 |
+
+[Every change since the first review](https://github.com/emeraldleaf/nextaurora-aws/compare/e538243...main) shows the code itself.
 
 ## Still open
 
