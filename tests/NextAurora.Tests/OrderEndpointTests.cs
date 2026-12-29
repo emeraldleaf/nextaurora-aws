@@ -72,16 +72,20 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
         (await store.GetStockAsync(dollars.Id)).Should().Be(10);
     }
 
+    // Lambda answers customers from several copies of the app, which share nothing but the database. So this race and
+    // the two with the same order run against two copies.
     [Fact]
     public async Task Customers_racing_for_the_last_items_never_get_more_than_there_are()
     {
-        var product = await store.AddProductAsync("Rare", stock: 3);
+        await using var secondCopy = new ApiFactory(store.ConnectionString);
+        HttpClient[] copies = [store.Client, secondCopy.CreateClient()];
+        var product = await store.AddProductAsync("Rare", stock: 12);
 
-        var answers = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ =>
-            SendAsync(NewCustomer(), Guid.NewGuid(), [new(product.Id, 1)])));
+        var answers = await Task.WhenAll(Enumerable.Range(0, 32).Select(i =>
+            SendAsync(NewCustomer(), Guid.NewGuid(), new PlaceOrderRequest([new(product.Id, 1)]), copies[i % 2])));
 
-        answers.Count(a => a.StatusCode == HttpStatusCode.OK).Should().Be(3);
-        answers.Count(a => a.StatusCode == HttpStatusCode.Conflict).Should().Be(9);
+        answers.Count(a => a.StatusCode == HttpStatusCode.OK).Should().Be(12);
+        answers.Count(a => a.StatusCode == HttpStatusCode.Conflict).Should().Be(20);
         (await store.GetStockAsync(product.Id)).Should().Be(0);
     }
 
@@ -155,10 +159,13 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
     [Fact]
     public async Task The_same_order_sent_many_times_at_once_is_placed_once()
     {
+        await using var secondCopy = new ApiFactory(store.ConnectionString);
+        HttpClient[] copies = [store.Client, secondCopy.CreateClient()];
         var product = await store.AddProductAsync("Double click", stock: 1);
         var id = Guid.NewGuid();
 
-        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => PlaceAsync(id, (product, 1))));
+        var answers = await Task.WhenAll(Enumerable.Range(0, 40).Select(i =>
+            SendAsync(_customer, id, new PlaceOrderRequest([new(product.Id, 1)]), copies[i % 2])));
 
         answers.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
         (await store.GetStockAsync(product.Id)).Should().Be(0);
@@ -351,11 +358,13 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
     [Fact]
     public async Task Cancelling_many_times_at_once_returns_the_stock_once()
     {
+        await using var secondCopy = new ApiFactory(store.ConnectionString);
+        HttpClient[] copies = [store.Client, secondCopy.CreateClient()];
         var product = await store.AddProductAsync("Impatient", stock: 5);
         var id = Guid.NewGuid();
         await ReadAsync(await PlaceAsync(id, (product, 2)));
 
-        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => CancelAsync(_customer, id)));
+        var answers = await Task.WhenAll(Enumerable.Range(0, 40).Select(i => CancelAsync(_customer, id, copies[i % 2])));
         var again = await ReadAsync(await CancelAsync(_customer, id));
 
         foreach (var answer in answers)
@@ -478,18 +487,18 @@ public sealed class OrderEndpointTests(StoreFixture store) : IClassFixture<Store
     private Task<HttpResponseMessage> SendAsync(string? customer, Guid id, PlaceOrderLine[] lines) =>
         SendAsync(customer, id, new PlaceOrderRequest(lines));
 
-    private async Task<HttpResponseMessage> SendAsync<T>(string? customer, Guid id, T body)
+    private async Task<HttpResponseMessage> SendAsync<T>(string? customer, Guid id, T body, HttpClient? copy = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"{Orders}/{id}", UriKind.Relative)) { Content = JsonContent.Create(body) };
         request.Headers.Add(ApiFactory.CustomerHeader, customer ?? "");
-        return await store.Client.SendAsync(request);
+        return await (copy ?? store.Client).SendAsync(request);
     }
 
-    private async Task<HttpResponseMessage> CancelAsync(string? customer, Guid id)
+    private async Task<HttpResponseMessage> CancelAsync(string? customer, Guid id, HttpClient? copy = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"{Orders}/{id}/cancel", UriKind.Relative));
         request.Headers.Add(ApiFactory.CustomerHeader, customer ?? "");
-        return await store.Client.SendAsync(request);
+        return await (copy ?? store.Client).SendAsync(request);
     }
 
     private async Task<List<OrderDto>> ListAsync(string customer)

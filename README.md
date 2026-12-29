@@ -23,12 +23,13 @@ However many copies of the app run at once, the last item is sold once.
 
 | Question | Answer | Where |
 | --- | --- | --- |
-| Can it oversell? | No. A test on a real PostgreSQL sends 12 orders at once for the last 3 items. It sells 3 and refuses 9 | [Signing in and ordering](#signing-in-and-ordering) |
-| What if a click is sent twice? | It counts once. The tests send the same order 8 times at once, and cancel one 8 times at once. The stock changes once each time | [The picture](docs/order-once.excalidraw.svg) |
+| Can it oversell? | No. A test sends 32 orders at once to two copies of the app, for the last 12 items. It sells 12 and refuses 20 | [Signing in and ordering](#signing-in-and-ordering) |
+| What if a click is sent twice? | It counts once. The tests send the same order 40 times at once to two copies of the app, and cancel one 40 times. The stock changes once each time | [The picture](docs/order-once.excalidraw.svg) |
 | Who can deploy? | Only `main`, after its checks pass. No AWS keys are stored, and a pull request can only read AWS | [Security](#security) |
 | How do you find out what broke? | An email arrives, and its link opens a page that names the exception. One ID follows a request through every log | [When something goes wrong](docs/operations.md) |
 | What if a customer calls about a problem? | Their session is in the log as a story: signed in, ordered, saw an error, signed out. X-Ray shows their requests as timelines | [How it is built](docs/observability.md) |
 | Is it one big ball of code? | No. Tests stop the build when a module reaches past another one's front door | [The code](#how-the-code-is-organized) |
+| What went wrong on the way? | An 8-second first request, an API with too many rights, and more. Each with its fix, and how it was measured or tested | [What was found, and what changed](docs/what-changed.md) |
 | What does it cost? | About $29 a month with the database on. One setting turns that off | [The database](#turn-the-database-on) |
 | Why not microservices? | One team and one database do not need them. [NextAurora](https://github.com/emeraldleaf/NextAurora) runs the same store as five services, to compare | [The modules](docs/modular-monolith.excalidraw.svg) |
 
