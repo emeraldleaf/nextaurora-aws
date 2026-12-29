@@ -306,6 +306,30 @@
     "turn on tracing in a WebApplicationFactory"
    ],
    "found_by": "One of 105 tests failed on main (run 52299363331); a span with one exception was 5,728 bytes and arrived, with two it did not (2026-12-28)"
+  },
+  {
+   "key": "dependabot_group_needs_ignores",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "method",
+   "title": "One package that cannot move holds up its whole Dependabot group: ignore that package, with the reason next to it",
+   "body": "why: a group is one pull request, so one update that breaks the build stops all of them, and the same pull request comes back every month. Two packages here have to wait for others: OpenTelemetry for AWS's exporter, and TypeScript for typescript-eslint, whose peer range ends below 6.1. An ignore rule with update-types semver-minor and semver-major keeps the fixes coming. GitHub's documentation does not say that an ignored package also stays out of a group, but it does: the pull request with OpenTelemetry closed itself and a new one came without it. A change to dependabot.yml on main starts new runs at once. An error ETARGET \"with a date before\" is no fault in the settings: with a cooldown, npm refuses a version in the lock file that is younger than the cooldown, and that passes by itself.",
+   "symptom": "Dependabot's pull request fails every month in npm ci with ERESOLVE, or in the build, although most of its updates are harmless",
+   "fix": "add an ignore entry for the package that has to wait, and write next to it what has to happen before it can go. Try the rest of the group again",
+   "aliases": [
+    "dependabot.yml",
+    "update-types",
+    "ERESOLVE",
+    "ETARGET",
+    "cooldown"
+   ],
+   "triggers": [
+    "set up Dependabot groups",
+    "a Dependabot pull request that fails",
+    "update TypeScript"
+   ],
+   "found_by": "Pull requests 70, 71, 77 and 78 of nextaurora-aws, and the logs of Dependabot's runs (2026-12-28)"
   }
  ],
  "edges": []

@@ -42,6 +42,14 @@ updates:
     groups:
       store:
         patterns: ["*"]
+    # Left in the group, the first would stop every other update. typescript-eslint checks our types, and only
+    # allows TypeScript below 6.1. When it allows more, remove this.
+    # The second describes Node itself, so it must not be newer than node-version in deploy.yml.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # The plan is what shows what a new provider would do. deploy.yml says how to get one.
   - package-ecosystem: terraform
