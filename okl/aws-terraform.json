@@ -1683,7 +1683,7 @@
    "title": "AWS.Distro.OpenTelemetry.Exporter.Xray.Udp 1.0.0 sends nothing with OpenTelemetry 1.18 or later, and shows no error: keep 1.17 and test that a trace arrives",
    "body": "The exporter finds ProtobufOtlpTraceSerializer.WriteTraceData in OpenTelemetry.Exporter.OpenTelemetryProtocol by reflection. That method is internal, and got one more parameter in 1.18.0. NuGet allows the newer version, the build has no warning, requests work, and no trace is sent. The exporter only writes the problem to its own logger. Its main branch already copes with the new method, so look for a release after 1.0.0 before pinning.",
    "symptom": "tracing is on, the permissions are right, and X-Ray only shows Lambda's own segments",
-   "fix": "Pin the OpenTelemetry packages to 1.17.0. Add a test that listens on a UDP port, passes it as the exporter's endpoint, sends a request with a sampled traceparent and looks for the trace ID in the base64 after 'T1S'. Outside Lambda the exporter ignores AWS_XRAY_DAEMON_ADDRESS, so pass the endpoint yourself.",
+   "fix": "Pin the OpenTelemetry packages to 1.17.0. Add a test that listens on a UDP port, passes it as the exporter's endpoint, sends a request with a sampled traceparent and looks for the trace ID in the base64 after 'T1S'. Outside Lambda the exporter ignores AWS_XRAY_DAEMON_ADDRESS, so pass the endpoint yourself. Tell Dependabot to ignore minor and major updates of OpenTelemetry*, or its group fails every month and holds up the other packages.",
    "aliases": [
     "XrayUdpExporter",
     "WriteTraceData not found",

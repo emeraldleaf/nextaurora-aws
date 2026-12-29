@@ -26,6 +26,12 @@ updates:
     groups:
       dotnet:
         patterns: ["*"]
+    # AWS's exporter for traces sends nothing with OpenTelemetry 1.18 or later (see Directory.Packages.props). Left
+    # in the group, that update would fail the tests every month and hold up all the others. A fix such as 1.17.1
+    # may still come. When AWS releases an exporter after 1.0.0, try a newer version by hand, then remove this.
+    ignore:
+      - dependency-name: "OpenTelemetry*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /storefront

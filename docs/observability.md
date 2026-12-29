@@ -369,7 +369,7 @@ AWS charges $5 for a million traces, after the first 100,000 in a month. Set `tr
 
 ### A trap to know about
 
-AWS's exporter calls a private method of an OpenTelemetry package. Version 1.18 changed that method. After that update, everything still builds and runs, but no trace arrives and no error is shown. So the version stays at 1.17, and [a test](../tests/NextAurora.Tests/TracingTests.cs) takes the collector's place and fails if nothing arrives.
+AWS's exporter calls a private method of an OpenTelemetry package. Version 1.18 changed that method. After that update, everything still builds and runs, but no trace arrives and no error is shown. So the version stays at 1.17, Dependabot is told to leave it there, and [a test](../tests/NextAurora.Tests/TracingTests.cs) takes the collector's place and fails if nothing arrives.
 
 ## Somebody hears about it
 
