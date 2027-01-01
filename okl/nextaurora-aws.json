@@ -314,7 +314,7 @@
    "repo": "nextaurora-aws",
    "tags": "method",
    "title": "One package that cannot move holds up its whole Dependabot group: ignore that package, with the reason next to it",
-   "body": "why: a group is one pull request, so one update that breaks the build stops all of them, and the same pull request comes back every month. Two packages here have to wait for others: OpenTelemetry for AWS's exporter, and TypeScript for typescript-eslint, whose peer range ends below 6.1. An ignore rule with update-types semver-minor and semver-major keeps the fixes coming. GitHub's documentation does not say that an ignored package also stays out of a group, but it does: the pull request with OpenTelemetry closed itself and a new one came without it. A change to dependabot.yml on main starts new runs at once. An error ETARGET \"with a date before\" is no fault in the settings: with a cooldown, npm refuses a version in the lock file that is younger than the cooldown, and that passes by itself.",
+   "body": "why: a group is one pull request, so one update that breaks the build stops all of them, and the same pull request comes back every month. Two packages here have to wait for others: OpenTelemetry for AWS's exporter, and TypeScript for typescript-eslint, whose peer range ends below 6.1. An ignore rule with update-types semver-minor and semver-major keeps the fixes coming. It does not hold back security updates either: for those, Dependabot reads only the versions of an ignore rule, never its update-types. GitHub's documentation does not say that an ignored package also stays out of a group, but it does: the pull request with OpenTelemetry closed itself and a new one came without it. A change to dependabot.yml on main starts new runs at once. An error ETARGET \"with a date before\" is no fault in the settings: with a cooldown, npm refuses a version in the lock file that is younger than the cooldown, and that passes by itself.",
    "symptom": "Dependabot's pull request fails every month in npm ci with ERESOLVE, or in the build, although most of its updates are harmless",
    "fix": "add an ignore entry for the package that has to wait, and write next to it what has to happen before it can go. Try the rest of the group again",
    "aliases": [
@@ -329,7 +329,50 @@
     "a Dependabot pull request that fails",
     "update TypeScript"
    ],
-   "found_by": "Pull requests 70, 71, 77 and 78 of nextaurora-aws, and the logs of Dependabot's runs (2026-12-28)"
+   "found_by": "Pull requests 70, 71, 77 and 78 of nextaurora-aws, and the logs of Dependabot's runs (2026-12-28); config/ignore_condition.rb in dependabot-core (2026-12-31)"
+  },
+  {
+   "key": "dependabot_pauses_when_ignored",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "method,security",
+   "title": "Merge or close Dependabot's pull requests: after 90 days without that, GitHub pauses all its updates, security updates included",
+   "body": "why: GitHub calls a repository inactive when a Dependabot pull request has been open for more than 90 days and in that time nobody merged or closed one, used an @dependabot command, changed dependabot.yml, started an update by hand or turned security updates on. Dependabot's own closing and replacing does not count. It then opens and rebases nothing more, and says so only in a banner: on its open pull requests, in the settings and on the list of alerts. NextAurora had no new pull request from October 14 to December 31, and nobody noticed. Turning security updates on and closing four by hand ended the pause within minutes. A quieter stop is the limit: with five version updates open (the default), no new one comes, so docker/login-action was never proposed while five others waited. Close what you will not merge, and set open-pull-requests-limit above the number of groups plus the packages outside any group: each of those gets a pull request of its own.",
+   "symptom": "no new Dependabot pull request for weeks although packages have new versions, and gh api repos/OWNER/REPO/automated-security-fixes answers \"paused\": true",
+   "fix": "merge or close one of its pull requests, then go through the rest, so that it does not pause again",
+   "aliases": [
+    "automated-security-fixes",
+    "open-pull-requests-limit",
+    "Dependabot updates are paused"
+   ],
+   "triggers": [
+    "old Dependabot pull requests",
+    "why does Dependabot open nothing",
+    "set up dependabot.yml"
+   ],
+   "found_by": "https://docs.github.com/en/code-security/reference/supply-chain-security/troubleshoot-dependabot/dependabot-updates-stopped, and pull requests 236 to 250 of NextAurora (2026-12-31)"
+  },
+  {
+   "key": "green_checks_may_not_run_the_change",
+   "type": "Rule",
+   "scope": "org",
+   "repo": "nextaurora-aws",
+   "tags": "method",
+   "title": "Before you trust green checks on a workflow change, see whether any of them ran that workflow",
+   "body": "why: a workflow that starts only on a push to main, on a schedule or by hand does not run on the pull request that changes it. Four Dependabot pull requests in NextAurora raised the actions of its image build by a major version, all checks green, and not one check had run the file. The merge would have been the first test, on the way to the live demo. A workflow with workflow_dispatch can be started on the branch: gh workflow run FILE --ref BRANCH. The run has the real secrets and permissions and uses everything from that branch, so first read the workflow, the scripts it calls and the action versions it brings in, and what it pushes or deploys from a branch. In NextAurora the tag latest is only set on the default branch, so the test could not reach the demo.",
+   "symptom": "a pull request that changes .github/workflows is green, and the run after the merge fails",
+   "fix": "look for a run of the changed workflow on the pull request itself: even with pull_request in its on: block, a paths filter can leave it out. If there is none and the workflow has workflow_dispatch, start it on the branch by hand and write the run's address in the pull request. If it has not, write there that the change is untested, and watch the first run after the merge",
+   "aliases": [
+    "workflow_dispatch",
+    "gh workflow run --ref",
+    "bump actions/checkout"
+   ],
+   "triggers": [
+    "merge a pull request that changes a workflow",
+    "update GitHub Actions to a new major version"
+   ],
+   "found_by": "Pull requests 237 to 240 and 257 of NextAurora (2026-12-31)"
   },
   {
    "key": "oidc_library_for_sign_in",
